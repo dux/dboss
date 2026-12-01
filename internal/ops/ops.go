@@ -141,6 +141,12 @@ type Disk interface {
 	Refresh(app string) (diskusage.Usage, error)
 }
 
+// Containers adds the Docker containers an app's processes started to its snapshot.
+// containers.Module implements it; a nil value counts only the processes themselves.
+type Containers interface {
+	Add(snapshot *supervisor.Snapshot)
+}
+
 // PG is the PostgreSQL inspection and backup surface. pg.Service implements it; a nil value
 // disables the feature and every PG action answers with a clear error.
 type PG interface {
@@ -225,13 +231,14 @@ type RescanResult struct {
 // Service implements every action once. Every dependency but runtime may be nil, which turns
 // its feature off: no store means no rates, log viewer or audit trail.
 type Service struct {
-	runtime  Runtime
-	store    LogStore
-	notifier Notifier
-	pg       PG
-	pubsub   Pubsub
-	disk     Disk
-	events   *events.Service
+	runtime    Runtime
+	store      LogStore
+	notifier   Notifier
+	pg         PG
+	pubsub     Pubsub
+	disk       Disk
+	containers Containers
+	events     *events.Service
 	// appScheme and appPort are the scheme and port the proxy serves apps on, set once by the
 	// daemon, so app snapshots can carry their public URLs.
 	appScheme string
@@ -252,6 +259,10 @@ func New(runtime Runtime, store LogStore, postgres PG, realtime Pubsub, sizes Di
 func (s *Service) SetAppAddress(scheme, port string) {
 	s.appScheme, s.appPort = scheme, port
 }
+
+// SetContainers attaches the container usage source, so every snapshot counts the containers its
+// processes run.
+func (s *Service) SetContainers(containers Containers) { s.containers = containers }
 
 // Do runs one action by name. Both transports call it, so the name-to-method mapping and the
 // audit row live here only.

@@ -1088,6 +1088,9 @@ procfile:
 * Publish the web container on the port dboss hands out, bound to loopback: `ports: ["127.0.0.1:${PORT}:3000"]` in the compose file, or `docker run -p 127.0.0.1:$PORT:3000 ...`. `PORT` is in the command's environment, so compose interpolates it.
 * Stop signals go to the whole process group, so `docker compose up` receives `stop_signal` and stops its containers; a detached `docker compose up -d` would exit at once and leave them running outside dboss.
 * A container dboss does not run keeps its ports outside `ports`: on start dboss clears every listener in the range and before each spawn frees the app's fixed port.
+* Memory and CPU include the containers: a container never runs inside the `docker` process dboss started, so every 10 seconds dboss asks Docker (`docker ps`, `docker inspect`, `docker stats`) and adds each running container to its process.
+  A container publishing a process's `PORT` belongs to that process; a compose container whose project folder is inside the app folder belongs to the app's one process whose command mentions `docker`, or to the app total when there are several.
+  `memory_max` and `cpu_max` do not reach containers; set limits in the compose file.
 
 ## Sandbox
 

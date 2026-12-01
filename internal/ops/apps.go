@@ -168,8 +168,9 @@ func (s *Service) rescan() (RescanResult, error) {
 	return result, err
 }
 
-// decorate adds what the supervisor does not know about an app: how many requests it answered and
-// what it occupies on disk. Both sources are optional and a missing one leaves the zero value.
+// decorate adds what the supervisor does not know about an app: how many requests it answered,
+// what it occupies on disk and what its Docker containers use. Every source is optional and a
+// missing one leaves the zero value.
 func (s *Service) decorate(snapshot *supervisor.Snapshot) {
 	if s.store != nil {
 		s.withRates(snapshot)
@@ -181,6 +182,9 @@ func (s *Service) decorate(snapshot *supervisor.Snapshot) {
 		if usage, ok := s.disk.Usage(snapshot.Name); ok {
 			snapshot.Disk = diskUsage(usage)
 		}
+	}
+	if s.containers != nil {
+		s.containers.Add(snapshot)
 	}
 	if s.appScheme != "" {
 		for _, web := range snapshot.WebProcesses {

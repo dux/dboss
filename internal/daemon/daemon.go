@@ -25,6 +25,7 @@ import (
 	"dboss/internal/children"
 	"dboss/internal/config"
 	"dboss/internal/console"
+	"dboss/internal/containers"
 	"dboss/internal/ctl"
 	"dboss/internal/devtls"
 	"dboss/internal/diskusage"
@@ -172,9 +173,11 @@ func Build(cfg config.Config, echo *supervisor.Echo, opts Options) (*Daemon, err
 		return nil, err
 	}
 	sizes := diskusage.New(manager, cfg.LogDir)
+	docker := containers.New(manager)
 	postgres := pg.New(cfg, notifier)
 	service := ops.New(manager, logs, postgres, channels, sizes, notifier)
 	service.SetEvents(eventService)
+	service.SetContainers(docker)
 	// One AuthCog flow for the console, every app gate and the vibe harness: one signing key, one
 	// challenge map.
 	flow, err := authcog.New(cfg.StateDir)
@@ -191,7 +194,7 @@ func Build(cfg config.Config, echo *supervisor.Echo, opts Options) (*Daemon, err
 		closeRegistry(registry)
 		return nil, err
 	}
-	d := &Daemon{cfg: cfg, manager: manager, service: service, modules: module.NewManager(logs, ingester, eventModule, alerts.New(manager, logs, sysInfo.Inspector(), notifier), tmpclean.New(manager), sizes, sysInfo, postgres, channels, harness), notifier: notifier, echo: echo, managementPort: managementPort, registry: registry}
+	d := &Daemon{cfg: cfg, manager: manager, service: service, modules: module.NewManager(logs, ingester, eventModule, alerts.New(manager, logs, sysInfo.Inspector(), notifier), tmpclean.New(manager), sizes, docker, sysInfo, postgres, channels, harness), notifier: notifier, echo: echo, managementPort: managementPort, registry: registry}
 	// The console has its own loopback listener, so it is built and bound outside the proxy
 	// block: a dev session with proxy.listen turned off still gets a console and `dboss login`.
 	var management *console.Handler

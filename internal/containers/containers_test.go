@@ -20,7 +20,7 @@ func fakeDocker(inspect, stats string) func(context.Context, ...string) ([]byte,
 	return func(_ context.Context, args ...string) ([]byte, error) {
 		switch args[0] {
 		case "ps":
-			return []byte("aaa\nbbb\nccc\n"), nil
+			return []byte("aaa\nbbb\nccc\nddd\n"), nil
 		case "inspect":
 			return []byte(inspect), nil
 		case "stats":
@@ -35,7 +35,7 @@ func shop(dir string) supervisor.Snapshot {
 		Name: "shop",
 		Dir:  dir,
 		Processes: []supervisor.ProcessSnapshot{
-			{Name: "web", Command: "docker compose up", State: supervisor.Running, PID: 10, Port: 5001, MemoryBytes: 30 << 20},
+			{Name: "web", Command: "bin/start.sh", State: supervisor.Running, PID: 10, Port: 5001, MemoryBytes: 30 << 20},
 			{Name: "job", Command: "bin/job", State: supervisor.Running, PID: 11, Port: 5002, MemoryBytes: 20 << 20},
 		},
 		Resources: res.Stats{MemoryBytes: 50 << 20, CPUPercent: 1},
@@ -47,29 +47,35 @@ func TestAddBillsContainersToTheProcessThatRunsThem(t *testing.T) {
 	inspect := `[
 		{"Id": "aaa", "Config": {"Labels": {"com.docker.compose.project.working_dir": "` + filepath.Join(dir, "docker") + `"}}, "NetworkSettings": {"Ports": {"5432/tcp": null}}},
 		{"Id": "bbb", "Config": {"Labels": {}}, "NetworkSettings": {"Ports": {"3000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5002"}]}}},
-		{"Id": "ccc", "Config": {"Labels": {"com.docker.compose.project.working_dir": "/elsewhere"}}, "NetworkSettings": {"Ports": {}}}
+		{"Id": "ccc", "Config": {"Labels": {"com.docker.compose.project.working_dir": "/elsewhere"}}, "Mounts": [{"Type": "bind", "Source": "/srv/shared"}], "NetworkSettings": {"Ports": {}}},
+		{"Id": "ddd", "Config": {"Labels": {}}, "Mounts": [{"Type": "volume", "Source": "/var/lib/docker/volumes/x"}, {"Type": "bind", "Source": "` + filepath.Join(dir, "data") + `"}], "NetworkSettings": {"Ports": {}}}
 	]`
 	stats := `{"ID":"aaa","MemUsage":"100MiB / 15.66GiB","CPUPerc":"2.50%"}
 {"ID":"bbb","MemUsage":"1GiB / 15.66GiB","CPUPerc":"0.50%"}
 {"ID":"ccc","MemUsage":"999MiB / 15.66GiB","CPUPerc":"9%"}
+{"ID":"ddd","MemUsage":"50MiB / 15.66GiB","CPUPerc":"1%"}
 `
 	module := New(apps{shop(dir)})
 	module.docker = fakeDocker(inspect, stats)
+	// web's wrapper script runs the docker CLI in its group; job runs no docker client.
+	module.ps = func(context.Context) ([]byte, error) {
+		return []byte("   10 /bin/sh\n   10 /usr/local/bin/docker\n   11 ruby\n   99 docker-compose\n"), nil
+	}
 	module.runOnce(context.Background())
 
 	snapshot := shop(dir)
 	module.Add(&snapshot)
-	if got := snapshot.Processes[0].MemoryBytes; got != 130<<20 {
-		t.Fatalf("web memory = %d, want the CLI plus its compose container (130 MiB)", got)
+	if got := snapshot.Processes[0].MemoryBytes; got != 180<<20 {
+		t.Fatalf("web memory = %d, want the CLI plus its compose and bind-mount containers (180 MiB)", got)
 	}
 	if got := snapshot.Processes[1].MemoryBytes; got != 20<<20+1<<30 {
 		t.Fatalf("job memory = %d, want the process plus the container on its PORT", got)
 	}
-	if got := snapshot.Resources.MemoryBytes; got != 50<<20+100<<20+1<<30 {
+	if got := snapshot.Resources.MemoryBytes; got != 50<<20+150<<20+1<<30 {
 		t.Fatalf("app memory = %d, the unrelated container must not count", got)
 	}
-	if got := snapshot.Resources.CPUPercent; got != 4 {
-		t.Fatalf("app cpu = %v, want 4", got)
+	if got := snapshot.Resources.CPUPercent; got != 5 {
+		t.Fatalf("app cpu = %v, want 5", got)
 	}
 }
 
@@ -77,8 +83,7 @@ func TestAddBillsTheAppWhenSeveralProcessesRunDocker(t *testing.T) {
 	dir := t.TempDir()
 	module := New(nil)
 	snapshot := shop(dir)
-	snapshot.Processes[1].Command = "docker compose up worker"
-	owners := match([]supervisor.Snapshot{snapshot}, []container{{ID: "aaa", ComposeDir: dir}})
+	owners := match([]supervisor.Snapshot{snapshot}, []container{{ID: "aaa", Dirs: []string{dir}}}, map[int]bool{10: true, 11: true})
 	if owners["aaa"] != (owner{app: "shop"}) {
 		t.Fatalf("owner = %+v, want the app with no process", owners["aaa"])
 	}

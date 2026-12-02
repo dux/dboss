@@ -43,17 +43,18 @@ type Usage struct {
 // Module matches running containers to app processes and caches their usage.
 type Module struct {
 	apps Snapshotter
-	// docker runs the docker CLI; the test seam.
+	// docker runs the docker CLI and ps lists `pgid comm` of every process; the test seams.
 	docker func(ctx context.Context, args ...string) ([]byte, error)
+	ps     func(ctx context.Context) ([]byte, error)
 	loop   module.Ticker
 	mu     sync.RWMutex
-	// usage maps app -> process instance -> usage. The "" instance holds compose containers of
-	// the app that no single process can claim; they count toward the app total only.
+	// usage maps app -> process instance -> usage. The "" instance holds containers of the app
+	// that no single process can claim; they count toward the app total only.
 	usage map[string]map[string]Usage
 }
 
 func New(apps Snapshotter) *Module {
-	return &Module{apps: apps, docker: runDocker, usage: map[string]map[string]Usage{}}
+	return &Module{apps: apps, docker: runDocker, ps: runPS, usage: map[string]map[string]Usage{}}
 }
 
 func (m *Module) Name() string { return "containers" }
@@ -124,7 +125,12 @@ func (m *Module) measure(ctx context.Context) map[string]map[string]Usage {
 	if err != nil {
 		return nil
 	}
-	owners := match(snapshots, containers)
+	// Every dboss child leads its own process group, so a process runs docker when its group does.
+	var groups map[int]bool
+	if listing, err := m.ps(ctx); err == nil {
+		groups = dockerGroups(listing)
+	}
+	owners := match(snapshots, containers, groups)
 	if len(owners) == 0 {
 		return nil
 	}
@@ -162,6 +168,33 @@ func runDocker(ctx context.Context, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, "docker", args...).Output()
 }
 
+func runPS(ctx context.Context) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return exec.CommandContext(ctx, "ps", "-A", "-o", "pgid=,comm=").Output()
+}
+
+// dockerGroups reads `pgid comm` rows and returns the groups running a docker client: the CLI
+// (`docker`, Docker Desktop's `com.docker.cli`) or one of its plugins (`docker-compose`). macOS
+// prints comm as a full path.
+func dockerGroups(output []byte) map[int]bool {
+	groups := map[int]bool{}
+	for _, line := range strings.Split(string(output), "\n") {
+		group, comm, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		name := filepath.Base(strings.TrimSpace(comm))
+		if name != "docker" && name != "com.docker.cli" && !strings.HasPrefix(name, "docker-") {
+			continue
+		}
+		if pgid, err := strconv.Atoi(group); err == nil {
+			groups[pgid] = true
+		}
+	}
+	return groups
+}
+
 func anyRunning(snapshots []supervisor.Snapshot) bool {
 	for _, snapshot := range snapshots {
 		for _, process := range snapshot.Processes {
@@ -173,11 +206,12 @@ func anyRunning(snapshots []supervisor.Snapshot) bool {
 	return false
 }
 
-// container is the part of `docker inspect` the matching needs.
+// container is the part of `docker inspect` the matching needs. Dirs are the host folders tied to
+// it: the compose project folder and the source of every bind mount.
 type container struct {
-	ID         string
-	ComposeDir string
-	Ports      []int
+	ID    string
+	Dirs  []string
+	Ports []int
 }
 
 func parseInspect(output []byte) ([]container, error) {
@@ -186,6 +220,10 @@ func parseInspect(output []byte) ([]container, error) {
 		Config struct {
 			Labels map[string]string `json:"Labels"`
 		} `json:"Config"`
+		Mounts []struct {
+			Type   string `json:"Type"`
+			Source string `json:"Source"`
+		} `json:"Mounts"`
 		NetworkSettings struct {
 			Ports map[string][]struct {
 				HostPort string `json:"HostPort"`
@@ -197,7 +235,15 @@ func parseInspect(output []byte) ([]container, error) {
 	}
 	containers := make([]container, 0, len(raw))
 	for _, entry := range raw {
-		item := container{ID: entry.ID, ComposeDir: entry.Config.Labels[composeDirLabel]}
+		item := container{ID: entry.ID}
+		if dir := entry.Config.Labels[composeDirLabel]; dir != "" {
+			item.Dirs = append(item.Dirs, dir)
+		}
+		for _, mount := range entry.Mounts {
+			if mount.Type == "bind" && mount.Source != "" {
+				item.Dirs = append(item.Dirs, mount.Source)
+			}
+		}
 		for _, bindings := range entry.NetworkSettings.Ports {
 			for _, binding := range bindings {
 				if port, err := strconv.Atoi(binding.HostPort); err == nil {
@@ -218,10 +264,11 @@ type owner struct {
 }
 
 // match bills each container to one process. A container publishing a running process's PORT
-// belongs to that process (`docker run -p 127.0.0.1:$PORT:...`, a compose web service). A compose
-// container whose project folder is inside an app folder belongs to that app: to its one running
-// process whose command mentions docker, or to the app total when there is not exactly one.
-func match(snapshots []supervisor.Snapshot, containers []container) map[string]owner {
+// belongs to that process (`docker run -p 127.0.0.1:$PORT:...`, a compose web service). A
+// container whose compose project folder or a bind mount is inside an app folder belongs to that
+// app: to its one running process whose process group runs a docker client (dockerGroups), or to
+// the app total when there is not exactly one.
+func match(snapshots []supervisor.Snapshot, containers []container, dockerGroups map[int]bool) map[string]owner {
 	ports := map[int]owner{}
 	type appDir struct {
 		name   string
@@ -239,7 +286,7 @@ func match(snapshots []supervisor.Snapshot, containers []container) map[string]o
 			if process.Port > 0 {
 				ports[process.Port] = found
 			}
-			if strings.Contains(process.Command, "docker") {
+			if dockerGroups[process.PID] {
 				entry.docker = append(entry.docker, found)
 			}
 		}
@@ -251,11 +298,8 @@ func match(snapshots []supervisor.Snapshot, containers []container) map[string]o
 			owners[item.ID] = found
 			continue
 		}
-		if item.ComposeDir == "" {
-			continue
-		}
 		for _, app := range dirs {
-			if !inside(app.dir, item.ComposeDir) {
+			if !insideAny(app.dir, item.Dirs) {
 				continue
 			}
 			if len(app.docker) == 1 {
@@ -267,6 +311,15 @@ func match(snapshots []supervisor.Snapshot, containers []container) map[string]o
 		}
 	}
 	return owners
+}
+
+func insideAny(root string, paths []string) bool {
+	for _, path := range paths {
+		if inside(root, path) {
+			return true
+		}
+	}
+	return false
 }
 
 func portOwner(ports map[int]owner, published []int) (owner, bool) {

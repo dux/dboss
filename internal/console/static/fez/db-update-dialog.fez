@@ -2,7 +2,7 @@
   class {
     NAME = 'dialog'
     MOUNT = true
-    GLOBAL = 'RedeployDialog'
+    GLOBAL = 'UpdateDialog'
 
     init() {
       this.state.app = ''
@@ -14,7 +14,7 @@
     }
 
     onMount() {
-      this.root.setAttribute('aria-labelledby', 'redeploy-dialog-title')
+      this.root.setAttribute('aria-labelledby', 'update-dialog-title')
       this.on(this.root, 'cancel', (event) => {
         event.preventDefault()
         this.finish(false)
@@ -121,43 +121,50 @@
     overflow-wrap: anywhere;
   }
 
+  .behind {
+    font-size: 1.125rem;
+  }
 </style>
 
 <form class="modal card" onsubmit="fez.submit(event)">
   <div class="modal-head">
-    <strong id="redeploy-dialog-title">Redeploy {state.app}?</strong>
+    <strong id="update-dialog-title">Update {state.app}?</strong>
     <button class="btn btn-ghost btn-icon" type="button" onclick="fez.finish(false)" aria-label="Close">
       <svg class="icon"><use href="#i-x"></use></svg>
     </button>
   </div>
   <div class="modal-body" aria-live="polite">
     {#if state.loading}
-      <p class="text-muted">Checking the latest remote commit...</p>
+      <p class="text-muted">Checking the remote for new commits...</p>
     {:else if state.preview}
-      <p><strong>{state.preview.branch}</strong> tracks <strong>{state.preview.upstream}</strong>.</p>
+      {#if state.preview.behind}
+        <p class="behind"><strong>{state.preview.behind} commit{state.preview.behind === 1 ? '' : 's'} behind</strong> {state.preview.upstream}</p>
+      {:else}
+        <p class="behind"><strong>Up to date</strong> with {state.preview.upstream}</p>
+      {/if}
       <div class="modal-row">
         <div class="commit">
-          <strong>Local HEAD</strong>
+          <strong>Running</strong>
           <code title={state.preview.local.hash}>{state.preview.local.hash.slice(0, 12)}</code>
           <p>{state.preview.local.subject}</p>
         </div>
         <div class="commit">
-          <strong>Remote HEAD</strong>
+          <strong>Latest on {state.preview.upstream}</strong>
           <code title={state.preview.remote.hash}>{state.preview.remote.hash.slice(0, 12)}</code>
           <p>{state.preview.remote.subject}</p>
         </div>
       </div>
-      <p><strong>{state.preview.ahead + state.preview.behind} commits differ</strong>: {state.preview.behind} on remote, {state.preview.ahead} only local.</p>
-      {#if !state.preview.ahead && !state.preview.behind}
-        <p class="text-muted">Local and remote are up to date. You can still redeploy.</p>
+      {#if !state.preview.behind}
+        <p class="text-muted">Nothing to pull. Update restarts the app on the same commit.</p>
       {/if}
       {#if state.preview.ahead && state.preview.behind}
-        <p class="text-danger">The branches have diverged. A fast-forward deploy will fail.</p>
+        <p class="text-danger">{state.preview.branch} has {state.preview.ahead} local commit{state.preview.ahead === 1 ? '' : 's'} not on the remote. The fast-forward pull will fail.</p>
+      {:else if state.preview.ahead}
+        <p class="text-muted">{state.preview.branch} has {state.preview.ahead} local commit{state.preview.ahead === 1 ? '' : 's'} not on the remote.</p>
       {/if}
       {#if state.preview.dirty}
         <p class="text-muted">The working tree has uncommitted changes.</p>
       {/if}
-      <p class="text-muted">Confirm to redeploy this app.</p>
     {/if}
     {#if state.error}
       <p class="text-danger">{state.error}</p>
@@ -169,8 +176,8 @@
     {/if}
     <button class="btn" type="button" onclick="fez.finish(false)" autofocus>Cancel</button>
     <button class="btn btn-primary" type="submit" disabled={state.loading || !state.preview}>
-      <svg class="icon"><use href="#i-rotate"></use></svg>
-      Confirm redeploy
+      <svg class="icon"><use href="#i-download"></use></svg>
+      Update!
     </button>
   </div>
 </form>

@@ -39,7 +39,7 @@
         if (this.state.deployWatching && !deploy?.running && !deploy?.restarting) {
           this.state.deployWatching = false
           const error = !deploy ? 'deploy hook is no longer configured' : deploy.last_error || (deploy.last_exit ? `exit ${deploy.last_exit}` : '')
-          Toast.show(`${this.props.app.name}: ${error ? 'redeploy failed: ' + error : 'redeployed'}`, Boolean(error))
+          Toast.show(`${this.props.app.name}: ${error ? 'update failed: ' + error : 'updated'}`, Boolean(error))
           await Dboss.reload({ quiet: true })
         }
       } catch (error) {
@@ -77,7 +77,7 @@
       this.state.hooks = (app.hooks || []).map((hook) => ({ ...hook, ...this.state.hookMeta[hook.name] }))
       this.state.deploy = this.state.hooks.find((hook) => hook.name === 'deploy')
       this.state.deployBusy = this.state.deployWatching || Boolean(this.state.deploy?.running || this.state.deploy?.restarting)
-      this.state.redeployDisabled = Boolean(this.state.pending || this.state.changing || app.rolling || this.state.deployBusy || !this.state.deploy || this.state.deploy.disabled)
+      this.state.updateDisabled = Boolean(this.state.pending || this.state.changing || app.rolling || this.state.deployBusy || !this.state.deploy || this.state.deploy.disabled)
       this.state.errorLog = (app.error_log || []).join('\n')
       this.state.page = `#/app?app=${encodeURIComponent(app.name)}`
     }
@@ -173,22 +173,22 @@
       await this.loadHooks()
     }
 
-    async redeploy() {
-      if (!this.props.app.git_connected || this.state.redeployDisabled || this.state.deployConfirming) return
+    async updateApp() {
+      if (!this.props.app.git_connected || this.state.updateDisabled || this.state.deployConfirming) return
       this.state.deployConfirming = true
       try {
-        if (!await RedeployDialog.confirm(this.props.app.name)) return
-        if (!this.isConnected || this.state.redeployDisabled) return
+        if (!await UpdateDialog.confirm(this.props.app.name)) return
+        if (!this.isConnected || this.state.updateDisabled) return
         await this.runHook(this.state.deploy)
       } finally {
         this.state.deployConfirming = false
       }
     }
 
-    redeployTitle() {
-      if (!this.state.deploy) return 'Redeploy needs a Git checkout with a remote'
-      if (this.state.deploy.disabled) return 'Redeploy is disabled in the app config'
-      return 'Compare local and remote commits, then confirm redeploy'
+    updateTitle() {
+      if (!this.state.deploy) return 'Update needs a Git checkout with a remote'
+      if (this.state.deploy.disabled) return 'Update is disabled in the app config'
+      return 'Check how many commits the app is behind its remote, then update'
     }
 
     async copy(value) {
@@ -256,7 +256,7 @@
       <ui-btn class="btn-sm" icon="i-play" label="Start" onclick="fez.act('start')" disabled={state.pending || state.deployBusy || props.app.state === 'running' || props.app.state === 'starting'} />
       <ui-btn class="btn-sm" icon="i-rotate" label="Restart" onclick="fez.act('restart')" disabled={state.pending || state.deployBusy || state.changing || props.app.state === 'stopped'} />
       {#if props.app.git_connected}
-        <ui-btn class="btn-sm" icon="i-rotate" label={state.deployBusy ? 'Redeploying...' : 'Redeploy'} onclick="fez.redeploy()" disabled={state.redeployDisabled || state.deployConfirming} title={redeployTitle()} />
+        <ui-btn class="btn-sm" icon="i-download" label={state.deployBusy ? 'Updating...' : 'Update'} onclick="fez.updateApp()" disabled={state.updateDisabled || state.deployConfirming} title={updateTitle()} />
       {/if}
       <ui-btn class="btn-sm btn-outline-danger" icon="i-stop" label="Stop" onclick="fez.act('stop')" disabled={state.pending || state.deployBusy || state.changing || props.app.state === 'stopped'} />
       {#if props.app.deletable}
@@ -374,7 +374,7 @@
               <svg class="icon"><use href="#i-copy"></use></svg>
               Copy
             </button>
-            <button class="btn btn-sm" type="button" onclick={() => hook.name === 'deploy' && props.app.git_connected ? fez.redeploy() : fez.runHook(hook)} disabled={state.pending || state.deployConfirming || hook.running || hook.restarting || hook.disabled} title="Run this hook now">
+            <button class="btn btn-sm" type="button" onclick={() => hook.name === 'deploy' && props.app.git_connected ? fez.updateApp() : fez.runHook(hook)} disabled={state.pending || state.deployConfirming || hook.running || hook.restarting || hook.disabled} title="Run this hook now">
               <svg class="icon"><use href="#i-play"></use></svg>
               Run
             </button>

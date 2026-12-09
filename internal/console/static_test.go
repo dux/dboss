@@ -111,16 +111,16 @@ func TestButtonComponentIsLoaded(t *testing.T) {
 	}
 }
 
-func TestRedeployDialogIsLoaded(t *testing.T) {
+func TestUpdateDialogIsLoaded(t *testing.T) {
 	index, err := assets.ReadFile("static/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(index), `fez="/assets/fez/db-redeploy-dialog.fez"`) {
-		t.Error("index.html must load the Redeploy confirmation dialog")
+	if !strings.Contains(string(index), `fez="/assets/fez/db-update-dialog.fez"`) {
+		t.Error("index.html must load the Update confirmation dialog")
 	}
-	if _, err := assets.ReadFile("static/fez/db-redeploy-dialog.fez"); err != nil {
-		t.Fatalf("Redeploy dialog is not embedded: %v", err)
+	if _, err := assets.ReadFile("static/fez/db-update-dialog.fez"); err != nil {
+		t.Fatalf("Update dialog is not embedded: %v", err)
 	}
 }
 

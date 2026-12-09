@@ -816,7 +816,7 @@ A folder without `.git`, such as one shipped by `dboss deploy sync`, gets no aut
 Every start outside a dev session first checks it: on any other branch or a detached HEAD, dboss runs `git stash push --include-untracked` (ignored files such as `.env` stay) and `git checkout main`, logged in the `lifecycle-branch` channel.
 A failed stash or checkout fails the start.
 After a switch dboss rescans, so the rest of the start runs that branch's `dboss.yaml`.
-The pull hook, the console's **Redeploy** and `dboss deploy sync` refuse a checkout on any other branch.
+The pull hook, the console's **Update** and `dboss deploy sync` refuse a checkout on any other branch.
 
 For a private repo, set `tokens.github` (a PAT) in the host file; write `$GITHUB_TOKEN` to keep it out of the file. dboss hands it to the pull through the environment only, via a credential helper (git 2.31+), so it never lands in argv, the repo's config or the app's processes; with no token the pull stays anonymous.
 
@@ -1333,10 +1333,10 @@ The browser tab reads `<hostname> | dboss`, so consoles of several boxes stay ap
 It shows every app with state, uptime, memory, last activity and request rate, offers start, restart, stop and maintenance controls, and adds a typed-confirmation destroy action when the app sets `deletable: true`.
 Next to an app's name a gray `git:<branch>` label names the branch it runs and links to it on the git host: the branch and its tracking remote (or `origin`) of the checkout in its folder.
 An app without `.git`, such as one shipped by `dboss deploy sync`, has no label.
-Git-connected apps also show **Redeploy** beside Restart, which opens a confirmation dialog with local and freshly fetched remote HEADs, commit subjects and the number of commits ahead and behind the current branch's upstream.
-Confirming runs the app's `deploy` hook immediately and shows progress, the result and the last output; cancelling leaves the app unchanged.
+Git-connected apps also show **Update** beside Restart, which opens a dialog that freshly fetches the current branch's upstream and shows how many commits the app is behind, the running and latest remote commits with their subjects, and any local commits the remote lacks.
+**Update!** runs the app's `deploy` hook immediately and shows progress, the result and the last output; cancelling leaves the app unchanged.
 Git checkouts with a remote automatically get a deploy action that pulls the current branch with `git pull --ff-only` and restarts on success; no `hooks` config is required.
-The dialog enables confirmation only after the remote has been read successfully.
+The dialog enables **Update!** only after the remote has been read successfully.
 A configured `deploy` hook takes precedence over the automatic action, including `disabled: true`.
 The button stays disabled without a Git checkout, when explicitly disabled, while a deployment or its restart is running, and while the app is starting, stopping or rolling.
 It links to the process logs and edits `dboss-server.yaml` and the app `dboss.yaml` files in place with validation, conflict detection and a "restart required" notice for host keys that only apply on the next start.

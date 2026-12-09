@@ -51,7 +51,7 @@ func Compare(ctx context.Context, dir, token, required string) (Comparison, erro
 	var result Comparison
 	branch, err := run("symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil {
-		return result, fmt.Errorf("redeploy comparison needs a Git checkout on a branch: %w", err)
+		return result, fmt.Errorf("update comparison needs a Git checkout on a branch: %w", err)
 	}
 	result.Branch = branch
 	if required != "" && branch != required {
@@ -59,7 +59,7 @@ func Compare(ctx context.Context, dir, token, required string) (Comparison, erro
 	}
 	upstream, err := run("rev-parse", "--symbolic-full-name", "@{upstream}")
 	if err != nil || !strings.HasPrefix(upstream, "refs/remotes/") {
-		return result, fmt.Errorf("branch %q needs a remote upstream to compare before redeploy", branch)
+		return result, fmt.Errorf("branch %q needs a remote upstream to compare before update", branch)
 	}
 	result.Upstream = strings.TrimPrefix(upstream, "refs/remotes/")
 	remote, err := run("config", "--get", "branch."+branch+".remote")

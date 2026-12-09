@@ -492,7 +492,7 @@ domain: myapp.com
 # stay) and checks the branch out, logged in the lifecycle-branch channel. When the stash or the
 # checkout fails, the start fails. A switch rescans, so the branch's own dboss.yaml is read.
 # The automatic deploy hook (and `deploy: true`) refuses to pull on another branch, the
-# console's Redeploy refuses to compare it, and `dboss deploy sync` refuses a local checkout on
+# console's Update refuses to compare it, and `dboss deploy sync` refuses a local checkout on
 # another branch.
 branch: main
 #

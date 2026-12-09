@@ -15,7 +15,7 @@ function fixture(app = {}, api, confirm = async () => true) {
     },
     reload: async () => {},
   }
-  const Card = new Function('Dboss', 'Toast', 'Human', 'RedeployDialog', `return (${script})`)(
+  const Card = new Function('Dboss', 'Toast', 'Human', 'UpdateDialog', `return (${script})`)(
     dboss,
     { show: (message, error = false) => messages.push({ message, error }) },
     { hasTime: (value) => Boolean(value) },
@@ -32,7 +32,7 @@ function fixture(app = {}, api, confirm = async () => true) {
   return { card, messages, timers, calls }
 }
 
-test('Redeploy requires a connected repo and an enabled, idle deploy hook', async () => {
+test('Update requires a connected repo and an enabled, idle deploy hook', async () => {
   for (const app of [
     { git_connected: false },
     { hooks: [] },
@@ -44,60 +44,60 @@ test('Redeploy requires a connected repo and an enabled, idle deploy hook', asyn
     { rolling: true },
   ]) {
     const { card, calls } = fixture(app)
-    await card.redeploy()
+    await card.updateApp()
     expect(calls).toHaveLength(0)
   }
   const { card } = fixture({ hooks: [] })
-  expect(card.redeployTitle()).toContain('Git checkout')
+  expect(card.updateTitle()).toContain('Git checkout')
 })
 
-test('Redeploy posts once and stays busy through the pull and restart', async () => {
+test('Update posts once and stays busy through the pull and restart', async () => {
   let accept
   let status = { name: 'deploy', running: true, last_start: '2026-10-02T12:00:00Z', output: 'Pulling...' }
   const { card, calls, timers, messages } = fixture({}, (path) => {
     if (path === '/ui/hooks/run') return new Promise((resolve) => { accept = resolve })
     return { hooks: [status] }
   })
-  const pending = card.redeploy()
+  const pending = card.updateApp()
   await Promise.resolve()
   expect(card.state.pending).toBe(true)
-  await card.redeploy()
+  await card.updateApp()
   expect(calls).toHaveLength(1)
   expect(JSON.parse(calls[0].options.body)).toEqual({ app: 'shop', hook: 'deploy' })
   accept({ ok: true })
   await pending
   card.beforeRender()
   expect(card.state.deployBusy).toBe(true)
-  expect(card.state.redeployDisabled).toBe(true)
+  expect(card.state.updateDisabled).toBe(true)
   expect(card.state.deploy.output).toBe('Pulling...')
   status = { ...status, running: false, restarting: true }
   await timers.pop()()
   card.beforeRender()
   expect(card.lastRun(card.state.deploy)).toBe('restarting')
   expect(card.state.deployBusy).toBe(true)
-  await card.redeploy()
+  await card.updateApp()
   expect(calls.filter((call) => call.path === '/ui/hooks/run')).toHaveLength(1)
   status = { ...status, restarting: false, last_exit: 0, output: 'Already up to date.' }
   await timers.pop()()
   card.beforeRender()
   expect(card.state.deployBusy).toBe(false)
-  expect(card.state.redeployDisabled).toBe(false)
+  expect(card.state.updateDisabled).toBe(false)
   expect(card.state.deploy.output).toBe('Already up to date.')
-  expect(messages.at(-1)).toEqual({ message: 'shop: redeployed', error: false })
+  expect(messages.at(-1)).toEqual({ message: 'shop: updated', error: false })
 })
 
-test('Redeploy waits for confirmation and cancellation runs no hook', async () => {
+test('Update waits for confirmation and cancellation runs no hook', async () => {
   let answer
   let app
   const { card, calls } = fixture({}, undefined, (name) => {
     app = name
     return new Promise((resolve) => { answer = resolve })
   })
-  const pending = card.redeploy()
+  const pending = card.updateApp()
   expect(app).toBe('shop')
   expect(card.state.deployConfirming).toBe(true)
   expect(calls).toHaveLength(0)
-  await card.redeploy()
+  await card.updateApp()
   expect(calls).toHaveLength(0)
   answer(false)
   await pending
@@ -111,7 +111,7 @@ test('Confirmation starts one hook immediately without another prompt', async ()
     confirmations++
     return true
   })
-  await card.redeploy()
+  await card.updateApp()
   expect(confirmations).toBe(1)
   expect(calls.filter((call) => call.path === '/ui/hooks/run')).toHaveLength(1)
 })
@@ -119,13 +119,13 @@ test('Confirmation starts one hook immediately without another prompt', async ()
 test('Confirmation cannot deploy a card that was removed or became busy', async () => {
   for (const change of [
     (card) => { card.isConnected = false },
-    (card) => { card.state.redeployDisabled = true },
+    (card) => { card.state.updateDisabled = true },
   ]) {
     const { card, calls } = fixture({}, undefined, async () => {
       change(card)
       return true
     })
-    await card.redeploy()
+    await card.updateApp()
     expect(calls).toHaveLength(0)
   }
 })
@@ -135,7 +135,7 @@ test('A rejected deploy gives the button back and reports the error', async () =
     if (path === '/ui/hooks/run') throw new Error('deploy hook is disabled')
     return { hooks: [{ name: 'deploy', disabled: true }] }
   })
-  await card.redeploy()
+  await card.updateApp()
   expect(card.state.pending).toBe(false)
   expect(card.state.deployWatching).toBe(false)
   expect(messages.at(-1)).toEqual({ message: 'deploy hook is disabled', error: true })
@@ -145,15 +145,15 @@ test('Failed deployments retain output and report the actual exit result', async
   for (const last_error of ['Not possible to fast-forward', '']) {
     const status = { name: 'deploy', last_exit: 1, last_error, output: 'fatal: divergent branches', last_start: '2026-10-02T12:00:00Z' }
     const { card, messages } = fixture({}, () => ({ hooks: [status] }))
-    await card.redeploy()
+    await card.updateApp()
     card.beforeRender()
     expect(card.state.deployBusy).toBe(false)
     expect(card.state.deploy.output).toBe(status.output)
-    expect(messages.at(-1)).toEqual({ message: `shop: redeploy failed: ${last_error || 'exit 1'}`, error: true })
+    expect(messages.at(-1)).toEqual({ message: `shop: update failed: ${last_error || 'exit 1'}`, error: true })
   }
 })
 
-test('A status response from before Redeploy cannot finish the new deployment', async () => {
+test('A status response from before Update cannot finish the new deployment', async () => {
   let stale
   let reads = 0
   const { card } = fixture({}, (path) => {
@@ -162,7 +162,7 @@ test('A status response from before Redeploy cannot finish the new deployment', 
     return { hooks: [{ name: 'deploy', running: true }] }
   })
   const old = card.loadHooks()
-  await card.redeploy()
+  await card.updateApp()
   stale({ hooks: [{ name: 'deploy', running: false, last_exit: 0 }] })
   await old
   expect(card.state.deployWatching).toBe(true)
@@ -176,7 +176,7 @@ test('A status outage keeps the deployment busy and retries', async () => {
     if (unavailable) throw new Error('Daemon unavailable')
     return { hooks: [{ name: 'deploy', running: false, last_exit: 0 }] }
   })
-  await card.redeploy()
+  await card.updateApp()
   card.beforeRender()
   expect(card.state.deployBusy).toBe(true)
   expect(card.state.hookError).toBe('Daemon unavailable')

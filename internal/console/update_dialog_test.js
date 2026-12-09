@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-const source = await Bun.file(new URL('./static/fez/db-redeploy-dialog.fez', import.meta.url)).text()
+const source = await Bun.file(new URL('./static/fez/db-update-dialog.fez', import.meta.url)).text()
 const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
 const preview = { branch: 'vibe', upstream: 'origin/vibe', local: { hash: 'abc', subject: 'Local' }, remote: { hash: 'def', subject: 'Remote' }, ahead: 1, behind: 2 }
 

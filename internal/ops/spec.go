@@ -74,9 +74,18 @@ var specs = []Spec{
 	{Name: ActionCronRun, Group: "Cron and hooks", Summary: "Run one cron job now.", Params: []Param{pApp, req("job", TypeString, "cron job name")}},
 	{Name: ActionHook, Group: "Cron and hooks", Summary: "An app's deploy hooks with their ping URL, state and last output.", Params: []Param{pApp}},
 	{Name: ActionHookRun, Group: "Cron and hooks", Summary: "Run one deploy hook now (a restart: true hook restarts the app after a clean exit).", Params: []Param{pApp, req("hook", TypeString, "hook name")}},
-	{Name: ActionHostHookRun, Group: "Cron and hooks", Summary: "Run a host-level hook; github_pr deploys or removes a pull request preview.", Params: []Param{
-		req("hook", TypeString, "host hook name (github_pr)"),
-		opt("params", TypeObject, "string map the hook reads, keyed by QS_ name (QS_BRANCH, QS_REPO, QS_ACTION, QS_NUM)"),
+
+	{Name: ActionPRDeploy, Group: "PR copies", Summary: "Create the app's copy of a pull request or commit as app `dboss_pr_<app>_<ref>`; a copy at an older commit is deleted and created again, one at the same commit is only started. Waits for the start.", Params: []Param{
+		pApp,
+		req("ref", TypeString, "pull request number (1-6 digits) or commit hash (7-40 hex characters)"),
+		opt("force", TypeBoolean, "delete and create the copy again even when it runs that commit"),
+	}},
+	{Name: ActionPRClose, Group: "PR copies", Summary: "Delete the app's copy of a pull request or commit: stop it, run its destroy step and remove its folder. No copy is no error.", Params: []Param{
+		pApp,
+		req("ref", TypeString, "pull request number or commit hash, as given to pr-deploy"),
+	}},
+	{Name: ActionPRList, Group: "PR copies", Summary: "The PR copies of one app, or of every app, with ref, commit, state, URLs and the pull request or commit page.", Params: []Param{
+		opt("app", TypeString, "parent app; empty lists the copies of every app"),
 	}},
 
 	{Name: ActionLogs, Group: "Logs and audit", Summary: "Tail of each process log, keyed by process.", Params: []Param{pApp, opt("process", TypeString, "one process; empty returns all"), opt("lines", TypeInteger, "lines per process")}},

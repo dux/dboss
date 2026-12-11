@@ -129,3 +129,49 @@ func TestDiscoverRetriesWithoutALateRefusal(t *testing.T) {
 		t.Fatalf("apps %v refused %v", apps, refused)
 	}
 }
+
+// A PR copy sorts after every app, so it loses a host clash to its parent even though its name
+// sorts first, and its checkout gets no automatic pull hook.
+func TestDiscoverPutsPRCopiesLast(t *testing.T) {
+	appsDir := t.TempDir()
+	web := "procfile:\n  web:\n    command: ./server\n    host: shop.test\n"
+	for _, name := range []string{"shop", "dboss_pr_shop_7", "dboss_pr_alpha_c1a2b3c4d"} {
+		if err := os.MkdirAll(filepath.Join(appsDir, name, ".git"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(appsDir, name, config.FileName), web)
+	}
+	for _, name := range []string{"shop", "dboss_pr_shop_7"} {
+		writeTestFile(t, filepath.Join(appsDir, name, ".git", "config"), "[remote \"origin\"]\n\turl = https://github.com/acme/shop.git\n")
+		writeTestFile(t, filepath.Join(appsDir, name, ".git", "HEAD"), "ref: refs/heads/main\n")
+	}
+	names, err := appNames(appsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names, []string{"shop", "dboss_pr_alpha_c1a2b3c4d", "dboss_pr_shop_7"}) {
+		t.Fatalf("order = %v", names)
+	}
+	cfg := config.Default()
+	cfg.Apps = appsDir
+	found, invalid, err := Discover(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].Name != "shop" || len(invalid) != 2 {
+		t.Fatalf("found %v, invalid %v", found, invalid)
+	}
+	if _, ok := found[0].Hooks["deploy"]; !ok {
+		t.Fatal("the parent lost its pull hook")
+	}
+
+	copyDir := filepath.Join(appsDir, "dboss_pr_shop_7")
+	writeTestFile(t, filepath.Join(copyDir, config.LocalFileName), "procfile:\n  web:\n    command: ./server\n    host: pr-7.shop.test\n")
+	app, err := loadChildApp(cfg, "dboss_pr_shop_7", copyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := app.Hooks["deploy"]; ok || !app.GitConnected || app.BranchURL != "" {
+		t.Fatalf("copy = hooks %v, connected %v, branch url %q", app.Hooks, app.GitConnected, app.BranchURL)
+	}
+}

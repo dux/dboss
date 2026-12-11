@@ -283,6 +283,45 @@ func (c CLI) printHuman(method string, data any) error {
 				fmt.Fprintf(c.Out, "  %s  https://%s\n", web.Name, host)
 			}
 		}
+	case ops.ActionPRDeploy, ops.ActionPRClose:
+		pr := data.(ops.PRCopy)
+		if pr.Result == ops.PRAbsent {
+			fmt.Fprintf(c.Out, "no copy of %s for %s\n", pr.Parent, pr.Ref)
+			return nil
+		}
+		line := pr.Result + " " + pr.App
+		if len(pr.Commit) >= 12 {
+			line += " at " + pr.Commit[:12]
+		}
+		if pr.State != "" {
+			line += " (" + string(pr.State) + ")"
+		}
+		fmt.Fprintln(c.Out, line)
+		for _, link := range pr.URLs {
+			fmt.Fprintf(c.Out, "  %s  %s\n", link.Process, link.URL)
+		}
+		if pr.Link != "" {
+			fmt.Fprintf(c.Out, "  source  %s\n", pr.Link)
+		}
+	case ops.ActionPRList:
+		copies := data.([]ops.PRCopy)
+		if len(copies) == 0 {
+			fmt.Fprintln(c.Out, "no PR copies")
+			return nil
+		}
+		writer := tabwriter.NewWriter(c.Out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(writer, "APP\tPARENT\tREF\tCOMMIT\tSTATE\tURL")
+		for _, pr := range copies {
+			commit, link := pr.Commit, "-"
+			if len(commit) > 12 {
+				commit = commit[:12]
+			}
+			if len(pr.URLs) > 0 {
+				link = pr.URLs[0].URL
+			}
+			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n", pr.App, pr.Parent, pr.Ref, commit, pr.State, link)
+		}
+		return writer.Flush()
 	case ctl.LoginMethod:
 		links := data.(map[string]string)
 		fmt.Fprintf(c.Out, "local:  %s\n", links["url"])

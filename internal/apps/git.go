@@ -19,7 +19,7 @@ func gitSource(dir string) (branch, branchURL string, connected bool) {
 	}
 	branch = headBranch(gitDir)
 	repo := remoteURL(gitDir, branch)
-	web := repoWebURL(repo)
+	web := RepoWebURL(repo)
 	connected = repo != ""
 	if branch == "" || web == "" {
 		return branch, "", connected
@@ -66,6 +66,16 @@ func headBranch(gitDir string) string {
 	return ""
 }
 
+// RemoteURL is the clone URL of the app's own checkout: its branch's tracking remote, else origin.
+// An app without a .git of its own, or without a remote, has none.
+func RemoteURL(dir string) string {
+	gitDir, ok := findGitDir(dir)
+	if !ok {
+		return ""
+	}
+	return remoteURL(gitDir, headBranch(gitDir))
+}
+
 // remoteURL reads the tracking remote's URL, or origin, from the config; a worktree keeps it in the
 // common dir its commondir file names.
 func remoteURL(gitDir, branch string) string {
@@ -108,9 +118,9 @@ func remoteURL(gitDir, branch string) string {
 	return remotes["origin"]
 }
 
-// repoWebURL turns a clone URL into the repository's https page: scp-style and ssh:// remotes
+// RepoWebURL turns a clone URL into the repository's https page: scp-style and ssh:// remotes
 // map onto the same host, and credentials, ports and a trailing .git are dropped.
-func repoWebURL(remote string) string {
+func RepoWebURL(remote string) string {
 	remote = strings.TrimSpace(remote)
 	if remote == "" {
 		return ""

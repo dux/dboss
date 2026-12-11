@@ -27,7 +27,7 @@ var keySpecs = map[string]KeySpec{
 	"authcog_realm":   {Block: "host", Name: "AuthCog realm", Description: "AuthCog host the console and every app sign-in use", Example: "dboss.authcog.com"},
 
 	// --- Tokens ---
-	"tokens.github":  {Block: "tokens", Name: "GitHub token", Description: "outbound: personal access token a pull hook, a github_pr preview and dboss add use for a private GitHub repo; consumed from the process environment only", Example: "$GITHUB_TOKEN", Secret: true},
+	"tokens.github":  {Block: "tokens", Name: "GitHub token", Description: "outbound: personal access token a pull hook, a PR copy and dboss add use for a private GitHub repo; consumed from the process environment only", Example: "$GITHUB_TOKEN", Secret: true},
 	"tokens.dboss":   {Block: "tokens", Name: "Dboss token", Description: "inbound: every /api call presents it and it grants every action; /hooks pings and /metrics accept it too; unset refuses the API", Example: "$DBOSS_TOKEN", Secret: true},
 	"tokens.webhook": {Block: "tokens", Name: "Webhook token", Description: "inbound: the token /hooks ping URLs carry and /metrics takes; empty derives it from tokens.dboss (dboss token prints it)", Example: "$DBOSS_WEBHOOK_TOKEN", Secret: true},
 
@@ -71,7 +71,7 @@ var keySpecs = map[string]KeySpec{
 
 	// --- Hooks ---
 	"lifecycle": {Block: "lifecycle", Name: "Lifecycle commands", Description: "commands run at a lifecycle step: create once before the first start, start before every start (the processes wait for it), destroy after the app is stopped, before its folder is removed; a command or {command, timeout}, default timeout 3m", Example: "{create: bin/setup-db, start: {command: bin/migrate, timeout: 10m}, destroy: bin/cleanup}"},
-	"hooks":     {Block: "hooks", Name: "Deploy hooks", Description: "named one-shot commands triggered by a ping to /hooks/<app>/<hook> signed with tokens.dboss; a bare true pulls the current branch and restarts", Example: "{deploy: true}"},
+	"hooks":     {Block: "hooks", Name: "Deploy hooks", Description: "named one-shot commands triggered by a ping to /hooks/<app>/<hook> signed with tokens.dboss; a bare true pulls the current branch and restarts, and pr: true lets the /hooks/<app>/pr webhook create and close the app's PR copies", Example: "{deploy: true, pr: true}"},
 
 	// --- Database ---
 	"db.pg": {Block: "db", Name: "PostgreSQL database", Description: "database and login role dboss creates on the host PostgreSQL server (postgres.dsn) before the app starts, after the branch step and before create; every command gets DATABASE_URL, PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD; lowercase letters, digits and _", Example: "myapp"},

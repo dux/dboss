@@ -25,10 +25,9 @@ type file struct {
 // hostKeys are the keys valid only in the root file. ParseApp rejects them in an app file.
 var hostKeys = []string{"apps", "dir", "ports", "log_level", "audit_retention", "maintenance_at", "authcog_realm", "tokens", "proxy", "management", "defaults", "notify", "postgres"}
 
-// hostTopKeys are the keys a root file may carry at its top level: the host-only keys plus the
-// app keys that also mean something on the host itself: `hooks` (the github_pr built-in) and
-// `pages` (the fallback for every app and the host's own pages).
-var hostTopKeys = append(append([]string{}, hostKeys...), "hooks", "pages")
+// hostTopKeys are the keys a root file may carry at its top level: the host-only keys plus
+// `pages`, the fallback for every app and the host's own pages.
+var hostTopKeys = append(append([]string{}, hostKeys...), "pages")
 
 // decode parses one document into raw and reports every top-level key present in it. The node
 // tree is kept so every error can be pointed at a line and a key. profile is the variant suffix
@@ -179,15 +178,12 @@ func Parse(data []byte, path string) (Config, error) {
 		}
 		sort.Strings(names)
 		for _, key := range names {
+			if key == "hooks" {
+				return Config{}, located(&Error{Key: key, Message: "was removed from the host file", Hint: "PR copies are per app: set hooks: {pr: true} and _pr keys in the app's dboss.yaml"}, path, root)
+			}
 			if !slices.Contains(hostTopKeys, key) {
 				return Config{}, located(&Error{Key: key, Message: "is only valid in an app file", Hint: "put shared keys under defaults: in the host file"}, path, root)
 			}
-		}
-	}
-	if !hasApp {
-		cfg.HostHooks = raw.Hooks
-		if err := validateHostHooks(cfg.HostHooks); err != nil {
-			return Config{}, located(err, path, root)
 		}
 	}
 	if raw.appFile.Pages != "" {

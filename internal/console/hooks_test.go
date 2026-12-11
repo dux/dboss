@@ -171,3 +171,40 @@ func TestHookStatusNeedsTheTokenAndHidesTheURL(t *testing.T) {
 		t.Fatalf("status ran something: %v", manager.actions)
 	}
 }
+
+// The pr webhook maps a GitHub pull_request event and a plain query to the same actions.
+func TestPRHookMapsEventsToActions(t *testing.T) {
+	manager := &fakeManager{token: "tok3n", snapshots: []supervisor.Snapshot{{Name: "shop", PRHook: true}, {Name: "plain"}}}
+	handler := newTestHandler(t, manager, nil)
+	send := func(target, event, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "http://dboss.lvh.me:8081"+target, strings.NewReader(body))
+		if event != "" {
+			request.Header.Set("X-GitHub-Event", event)
+			request.Header.Set("X-Hub-Signature-256", hookSignature("tok3n", body))
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	for name, tc := range map[string]struct {
+		target, event, body string
+		code                int
+		want                string
+	}{
+		"github synchronize": {"/hooks/shop/pr", "pull_request", `{"action":"synchronize","number":12}`, http.StatusAccepted, `"action":"pr-deploy","app":"shop","hook":"pr","ok":true,"ref":"12"`},
+		"github closed":      {"/hooks/shop/pr", "pull_request", `{"action":"closed","number":12}`, http.StatusAccepted, `"action":"pr-close"`},
+		"github labeled":     {"/hooks/shop/pr", "pull_request", `{"action":"labeled","number":12}`, http.StatusOK, `"ignored":"labeled"`},
+		"github ping":        {"/hooks/shop/pr", "ping", `{}`, http.StatusOK, `"event":"ping"`},
+		"query deploy":       {"/hooks/shop/pr?token=tok3n&ref=1a2b3c4", "", ``, http.StatusAccepted, `"action":"pr-deploy","app":"shop","hook":"pr","ok":true,"ref":"1a2b3c4"`},
+		"query close":        {"/hooks/shop/pr?token=tok3n&ref=12&action=closed", "", ``, http.StatusAccepted, `"action":"pr-close"`},
+		"query without ref":  {"/hooks/shop/pr?token=tok3n", "", ``, http.StatusBadRequest, `invalid ref`},
+		"wrong token":        {"/hooks/shop/pr?token=nope&ref=12", "", ``, http.StatusUnauthorized, ``},
+		"app without pr":     {"/hooks/plain/pr?token=tok3n&ref=12", "", ``, http.StatusNotFound, ``},
+		"old host hook":      {"/hooks/github_pr?token=tok3n&branch=x", "", ``, http.StatusNotFound, ``},
+	} {
+		response := send(tc.target, tc.event, tc.body)
+		if response.Code != tc.code || !strings.Contains(response.Body.String(), tc.want) {
+			t.Errorf("%s: %d %s", name, response.Code, response.Body.String())
+		}
+	}
+}

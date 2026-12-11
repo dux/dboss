@@ -64,8 +64,8 @@ func TestRepoWebURL(t *testing.T) {
 		"file:///srv/git/app.git":                        "",
 		"":                                               "",
 	} {
-		if got := repoWebURL(remote); got != want {
-			t.Errorf("repoWebURL(%q) = %q, want %q", remote, got, want)
+		if got := RepoWebURL(remote); got != want {
+			t.Errorf("RepoWebURL(%q) = %q, want %q", remote, got, want)
 		}
 	}
 }

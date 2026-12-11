@@ -4,11 +4,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"dboss/internal/config"
 	"dboss/internal/httpx"
 	"dboss/internal/logx"
 	"dboss/internal/ops"
@@ -25,16 +28,15 @@ func (h *Handler) handleHook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
-	// One segment is a host hook (the github_pr built-in); two are an app hook.
-	if len(parts) == 1 && parts[0] != "" {
-		h.handleHostHook(w, r, parts[0], body)
-		return
-	}
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		http.NotFound(w, r)
 		return
 	}
 	app, hookName := parts[0], parts[1]
+	if hookName == config.PRHook {
+		h.handlePRHook(w, r, app, body)
+		return
+	}
 	secret, err := h.service.HookToken(app, hookName)
 	if err != nil {
 		http.NotFound(w, r)
@@ -89,10 +91,12 @@ func (h *Handler) handleHookStatus(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// handleHostHook runs a host-level hook (the github_pr built-in). It answers 202 at once and
-// deploys in the background, since a checkout can take minutes.
-func (h *Handler) handleHostHook(w http.ResponseWriter, r *http.Request, name string, body []byte) {
-	secret, err := h.service.HostHookToken(name)
+// handlePRHook turns a pull request event into pr-deploy or pr-close for the app's copy. It reads
+// a GitHub pull_request body, or the query params action and ref from any other caller. It answers
+// 202 at once and runs the action in the background, since a checkout and a first start outlast
+// the Git host's webhook timeout.
+func (h *Handler) handlePRHook(w http.ResponseWriter, r *http.Request, app string, body []byte) {
+	secret, err := h.service.PRHookToken(app)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -100,39 +104,42 @@ func (h *Handler) handleHostHook(w http.ResponseWriter, r *http.Request, name st
 	if !h.hookAuthorized(w, r, secret, body) {
 		return
 	}
-	params := qsParams(r)
+	action, ref := r.URL.Query().Get("action"), r.URL.Query().Get("ref")
+	switch r.Header.Get("X-GitHub-Event") {
+	case "ping":
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "event": "ping", "app": app, "hook": config.PRHook})
+		return
+	case "pull_request":
+		var event struct {
+			Action string `json:"action"`
+			Number int    `json:"number"`
+		}
+		if err := json.Unmarshal(body, &event); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid pull_request body: "+err.Error())
+			return
+		}
+		action, ref = event.Action, strconv.Itoa(event.Number)
+	}
+	method := ops.ActionPRDeploy
+	switch action {
+	case "closed":
+		method = ops.ActionPRClose
+	case "", "opened", "reopened", "synchronize", "ready_for_review":
+	default:
+		// Edits, labels and reviews change no code; a closed pull request must not come back.
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ignored": action, "app": app, "hook": config.PRHook})
+		return
+	}
+	if _, err := config.ParsePRRef(ref); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	go func() {
-		if _, err := h.service.Do(ops.Request{Method: ops.ActionHostHookRun, Hook: name, Params: params, Actor: "hook:" + name}); err != nil {
-			logx.Warnf("host hook %s: %v", name, err)
+		if _, err := h.service.Do(ops.Request{Method: method, App: app, Ref: ref, Actor: "hook:" + app + "/" + config.PRHook}); err != nil {
+			logx.Warnf("%s %s %s: %v", method, app, ref, err)
 		}
 	}()
-	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "hook": name})
-}
-
-// qsParams flattens the query into QS_<NAME> entries, skipping the hook's own token so a secret
-// never reaches the hook process.
-func qsParams(r *http.Request) map[string]string {
-	query := r.URL.Query()
-	params := make(map[string]string, len(query))
-	for key, values := range query {
-		if key == "token" || len(values) == 0 {
-			continue
-		}
-		params["QS_"+qsEnvName(key)] = values[0]
-	}
-	return params
-}
-
-func qsEnvName(key string) string {
-	var b strings.Builder
-	for _, c := range strings.ToUpper(key) {
-		if (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
-			b.WriteRune(c)
-			continue
-		}
-		b.WriteByte('_')
-	}
-	return b.String()
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "app": app, "hook": config.PRHook, "action": method, "ref": ref})
 }
 
 // hookAuthorized accepts either a GitHub HMAC signature over the raw body or a bearer token in

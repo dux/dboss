@@ -57,26 +57,6 @@ func runner(token string) func(args ...string) error {
 	}
 }
 
-// Checkout clones branch into dir on first use and resets dir to it afterwards, so a repeat call
-// lands on the same checkout. The remote is re-pointed every time, since a fork PR changes it. An
-// empty token runs git unauthenticated.
-func Checkout(dir, repo, branch, token string) error {
-	run := runner(token)
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-		if err := run("-C", dir, "remote", "set-url", "origin", repo); err != nil {
-			return err
-		}
-		if err := run("-C", dir, "fetch", "--prune", "origin"); err != nil {
-			return err
-		}
-		return run("-C", dir, "reset", "--hard", "origin/"+branch)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return run("clone", "--branch", branch, repo, dir)
-}
-
 // Clone clones repo into dir, which must not exist yet. An empty branch takes the remote's
 // default branch.
 func Clone(dir, repo, branch, token string) error {

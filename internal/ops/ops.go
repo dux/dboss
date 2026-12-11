@@ -45,7 +45,9 @@ const (
 	ActionCronRun          = "cron-run"
 	ActionHook             = "hook"
 	ActionHookRun          = "hook-run"
-	ActionHostHookRun      = "host-hook-run"
+	ActionPRDeploy         = "pr-deploy"
+	ActionPRClose          = "pr-close"
+	ActionPRList           = "pr-list"
 	ActionExec             = "exec"
 	ActionAudit            = "audit"
 	ActionLogSearch        = "log-search"
@@ -78,7 +80,7 @@ const (
 // auditActions are the methods that write an audit row when they run.
 var auditActions = map[string]bool{
 	ActionStart: true, ActionStop: true, ActionRestart: true, ActionDestroy: true, ActionMaintenance: true,
-	ActionRescan: true, ActionCronRun: true, ActionHookRun: true, ActionHostHookRun: true, ActionExec: true,
+	ActionRescan: true, ActionCronRun: true, ActionHookRun: true, ActionPRDeploy: true, ActionPRClose: true, ActionExec: true,
 	ActionPGBackup: true, ActionPGDrop: true, ActionPGDeleteDump: true,
 	ActionPubsubSecret: true, ActionPubsubRotate: true, ActionPubsubPublish: true, ActionAdd: true,
 	ActionEventsQuery: true, ActionEventsSave: true, ActionEventsDelete: true,
@@ -102,7 +104,6 @@ type Runtime interface {
 	RunHook(name, hook string) error
 	Hooks(name string) ([]supervisor.HookInfo, error)
 	HookToken(name, hook string) (string, error)
-	HostHookToken(name string) (string, error)
 	Exec(name string, argv []string, timeout time.Duration) (supervisor.ExecResult, error)
 	Rescan() ([]error, error)
 	RestartRequired() []string
@@ -200,9 +201,10 @@ type Request struct {
 	SQL      string          `json:"sql,omitempty"`
 	BackupID string          `json:"backup_id,omitempty"`
 	Confirm  string          `json:"confirm,omitempty"`
-	// Params carries the request query parameters a hook ping arrived with, keyed by their QS_
-	// name. The built-in github_pr hook reads branch/repo/action/num from it.
-	Params map[string]string `json:"params,omitempty"`
+	// Ref names the commit of a PR copy: a pull request number or a commit hash, full or short.
+	// Force recreates a copy that already runs that commit.
+	Ref   string `json:"ref,omitempty"`
+	Force bool   `json:"force,omitempty"`
 	// Repo, Branch, Host and Env describe the app an add clones: the git URL, the branch (empty
 	// for the default one), a host that replaces the app's own and the values of its .env.local.
 	Repo   string            `json:"repo,omitempty"`
@@ -243,10 +245,9 @@ type Service struct {
 	// daemon, so app snapshots can carry their public URLs.
 	appScheme string
 	appPort   string
-	// previews serializes the built-in github_pr deploys and adds per app, so two pushes to one
-	// branch never race the same checkout while different apps deploy in parallel.
-	previewMu    sync.Mutex
-	previewLocks map[string]*sync.Mutex
+	// appMu guards appLocks, which serialize the adds and PR deploys of one app name.
+	appMu    sync.Mutex
+	appLocks map[string]*sync.Mutex
 }
 
 func New(runtime Runtime, store LogStore, postgres PG, realtime Pubsub, sizes Disk, notifier Notifier) *Service {
@@ -271,7 +272,7 @@ func (s *Service) Do(request Request) (any, error) {
 		request.App = addName(request)
 	}
 	result, err := s.dispatch(request)
-	s.auditRequest(request, err)
+	s.auditRequest(request, result, err)
 	return result, err
 }
 
@@ -305,8 +306,12 @@ func (s *Service) dispatch(request Request) (any, error) {
 		return s.Hooks(request.App)
 	case ActionHookRun:
 		return nil, s.runHook(request.App, request.Hook)
-	case ActionHostHookRun:
-		return nil, s.runHostHook(request.Hook, request.Params)
+	case ActionPRDeploy:
+		return s.prDeploy(request.App, request.Ref, request.Force)
+	case ActionPRClose:
+		return s.prClose(request.App, request.Ref)
+	case ActionPRList:
+		return s.prList(request.App)
 	case ActionExec:
 		return s.exec(request.App, request.Argv, request.Timeout)
 	case ActionAudit:
@@ -398,14 +403,14 @@ func (s *Service) notify(eventType, app, detail string) {
 	s.notifier.Send(notify.Event{Type: eventType, App: app, Error: detail, Time: time.Now()})
 }
 
-func (s *Service) auditRequest(request Request, err error) {
+func (s *Service) auditRequest(request Request, result any, err error) {
 	if !auditActions[request.Method] {
 		return
 	}
-	s.Audit(request.Actor, request.App, request.Method, auditDetail(request), err)
+	s.Audit(request.Actor, request.App, request.Method, auditDetail(request, result), err)
 }
 
-func auditDetail(request Request) string {
+func auditDetail(request Request, result any) string {
 	switch request.Method {
 	case ActionStart, ActionStop, ActionRestart:
 		return request.Process
@@ -440,6 +445,22 @@ func auditDetail(request Request) string {
 	case ActionGitCommit:
 		subject, _, _ := strings.Cut(request.Message, "\n")
 		return subject
+	case ActionPRDeploy, ActionPRClose:
+		detail := "ref=" + request.Ref
+		if request.Force {
+			detail += " force"
+		}
+		// The copy and what happened to it, so the parent's audit trail names every copy.
+		if pr, ok := result.(PRCopy); ok && pr.Result != "" {
+			detail += " " + pr.Result
+			if pr.App != "" {
+				detail += " " + pr.App
+			}
+			if len(pr.Commit) >= 12 {
+				detail += " at " + pr.Commit[:12]
+			}
+		}
+		return detail
 	case ActionAdd:
 		detail := request.Repo
 		if request.Branch != "" {

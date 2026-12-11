@@ -44,7 +44,7 @@ func (s *Service) add(request Request) (supervisor.Snapshot, error) {
 	if err := config.ValidAppName(name); err != nil {
 		return supervisor.Snapshot{}, fault.Invalid(err)
 	}
-	lock := s.previewLock(name)
+	lock := s.appLock(name)
 	lock.Lock()
 	defer lock.Unlock()
 

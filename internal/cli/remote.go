@@ -45,6 +45,9 @@ var results = map[string]func() any{
 	ops.ActionPubsubRotate:  func() any { return &ops.PubsubSecret{} },
 	ops.ActionPubsubPublish: func() any { return &ops.PubsubPublished{} },
 	ops.ActionAdd:           func() any { return &supervisor.Snapshot{} },
+	ops.ActionPRDeploy:      func() any { return &ops.PRCopy{} },
+	ops.ActionPRClose:       func() any { return &ops.PRCopy{} },
+	ops.ActionPRList:        func() any { return &[]ops.PRCopy{} },
 	ops.ActionEvents:        func() any { return &events.Summary{} },
 	ops.ActionEventsLatest:  func() any { return &[]events.Event{} },
 	ops.ActionEventsFacets:  func() any { return &[]events.Facet{} },
@@ -92,8 +95,9 @@ func (c CLI) remote(command string, args []string) error {
 		}
 	}
 	// A start or restart waits on lifecycle.start (a build, a migration), which the daemon bounds
-	// with the step's own timeout; the default socket deadline would cut it off first.
-	if request.Method == ops.ActionStart || request.Method == ops.ActionRestart {
+	// with the step's own timeout; the default socket deadline would cut it off first. A PR deploy
+	// fetches and starts a whole copy.
+	if request.Method == ops.ActionStart || request.Method == ops.ActionRestart || request.Method == ops.ActionPRDeploy {
 		client.Timeout = lifecycleWait
 	}
 	if request.Method == ops.ActionLogs && opts.follow {
@@ -188,6 +192,8 @@ func (c CLI) parseRemote(command string, opts *remoteOptions, here *workdir) (ct
 		return c.parsePubsub(opts.rest, here)
 	case "add":
 		return c.parseAdd(opts.rest)
+	case "pr":
+		return c.parsePR(opts.rest, here)
 	case "events":
 		return c.parseEvents(opts.rest, here)
 	}
@@ -283,6 +289,55 @@ func (c CLI) parseAdd(args []string) (ctl.Request, error) {
 		return request, errors.New("usage: dboss add <git-url> [--name name] [--branch branch] [--host host]")
 	}
 	request.Repo, request.App, request.Branch, request.Host = operands[0], *name, *branch, *host
+	return request, nil
+}
+
+const prUsage = "usage: dboss pr deploy <num_or_hash> [--app app] [--force] | close <num_or_hash> [--app app] | ls [--app app]"
+
+// parsePR reads `pr <command> <num_or_hash> [opts]`. deploy and close default to the current
+// folder's app; ls without --app lists the copies of every app.
+func (c CLI) parsePR(args []string, here *workdir) (ctl.Request, error) {
+	request := ctl.Request{}
+	if len(args) == 0 {
+		return request, errors.New(prUsage)
+	}
+	sub := args[0]
+	request.Method = map[string]string{"deploy": ops.ActionPRDeploy, "close": ops.ActionPRClose, "ls": ops.ActionPRList}[sub]
+	if request.Method == "" {
+		return request, errors.New(prUsage)
+	}
+	set := flag.NewFlagSet("pr "+sub, flag.ContinueOnError)
+	set.SetOutput(c.Err)
+	app := set.String("app", "", "parent app")
+	var force *bool
+	if sub == "deploy" {
+		force = set.Bool("force", false, "recreate the copy on the same commit")
+	}
+	operands, err := parseSubcommandFlags(set, args[1:])
+	if err != nil {
+		return request, err
+	}
+	if sub == "ls" {
+		if len(operands) != 0 {
+			return request, errors.New(prUsage)
+		}
+		request.App = *app
+		return request, nil
+	}
+	if len(operands) != 1 {
+		return request, errors.New(prUsage)
+	}
+	request.Ref = operands[0]
+	if force != nil {
+		request.Force = *force
+	}
+	if *app != "" {
+		request.App = *app
+		return request, nil
+	}
+	if request.App, err = here.app(nil); err != nil {
+		return request, fmt.Errorf("%s (%w)", prUsage, err)
+	}
 	return request, nil
 }
 

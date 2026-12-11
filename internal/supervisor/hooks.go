@@ -51,15 +51,6 @@ func (m *Manager) HookToken(name, hookName string) (string, error) {
 	return "", fault.Invalidf("unknown hook %q", hookName)
 }
 
-// HostHookToken is HookToken for a host-level hook.
-func (m *Manager) HostHookToken(name string) (string, error) {
-	host := m.HostConfig()
-	if _, ok := host.HostHooks[name]; !ok {
-		return "", fault.Invalidf("unknown host hook %q", name)
-	}
-	return host.Tokens.WebhookToken(), nil
-}
-
 // HookInfo is one hook with its ready-made ping URL and the output tail of its last run,
 // returned by the dedicated hooks view and the CLI. It never ships inside a regular app snapshot.
 type HookInfo struct {

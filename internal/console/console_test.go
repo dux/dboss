@@ -141,10 +141,6 @@ func (m *fakeManager) HookToken(app, hook string) (string, error) {
 	return secret, nil
 }
 
-func (m *fakeManager) HostHookToken(name string) (string, error) {
-	return "host-secret", nil
-}
-
 func (m *fakeManager) Exec(app string, argv []string, timeout time.Duration) (supervisor.ExecResult, error) {
 	m.actions = append(m.actions, fmt.Sprintf("exec %s %s (%s)", app, strings.Join(argv, " "), timeout))
 	return supervisor.ExecResult{Output: "ran\n", ExitCode: 0}, nil

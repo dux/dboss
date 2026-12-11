@@ -45,6 +45,9 @@
 #     headers entries take it too. A variant is checked as its base key in both sessions.
 #     A dev session also gets the management console on a loopback port from ports, with no
 #     management block and no sign-in; see that block for what it costs.
+#     A third suffix, _pr, is read only by a PR copy (hooks: {pr: true}): a copy applies _pr, then
+#     _prod, then the base key, and every other load drops _pr keys. $PR_REF is the PR number or
+#     c plus 8 hex digits of the commit.
 #
 # Load order at `dboss start`:
 #   dboss-server.yaml -> validate -> walk the apps directory (or use the root file itself in
@@ -112,7 +115,7 @@ pages: ./public/error_pages
 # --- Tokens ------------------------------------------------------------------
 
 tokens:
-  # Outbound: the personal access token a `deploy: true` pull hook, a github_pr preview and
+  # Outbound: the personal access token a `deploy: true` pull hook, a PR copy and
   # `dboss add` use for a private repository. The git process gets it through the environment only
   # (a credential helper dboss injects reads it), never argv and never the repo's config, and the
   # helper answers for https://github.com only, so a remote on another host never sees it. Empty
@@ -716,11 +719,21 @@ cron:
     schedule: "0 7 * * 1-5"
     command: bundle exec rake report:daily
 
-# A host can declare one built-in hook, `github_pr`, in the root file. Its ping is
-# https://<management.host>/hooks/github_pr (one path segment is a host hook, two are an app hook) with
-# query params action, branch, repo and num. dboss itself checks out the branch, writes the app
-# from `template` (an app file with $VAR and ${VAR} from the params) and starts the app, which
-# runs the template's lifecycle steps; action=closed destroys it. The template sets deletable: true. See README "GitHub PR previews".
+# PR copies: `hooks: {pr: true}` in an app file enables the webhook
+# POST https://<management.host>/hooks/<app>/pr, signed like every hook. It takes no options (a
+# mapping is an error) and is not a command hook. A GitHub pull_request body (action, number) or
+# the query params action and ref select the copy: closed removes it; opened, reopened,
+# synchronize, ready_for_review or no action deploys it; other actions are ignored. The copy is
+# the app dboss_pr_<app>_<12 or c1a2b3c4d> built from that PR head or commit, with its own
+# dboss.yaml read with _prod and then _pr applied; $PR_REF (the PR number, or c plus the first 8
+# hex digits of the commit) is expanded in every string value. A new commit deletes the copy
+# (destroy runs) and creates it again. See README "PR copies" and `dboss pr`.
+#   hooks: {pr: true}
+#   procfile:
+#     web: {command: ./start.sh, subdomain: shop, subdomain_pr: pr-$PR_REF}
+#   idle_stop_pr: 30m
+#   backup_pr: false
+#   db: {pg: shop, pg_pr: shop_pr_$PR_REF}
 #
 # Deploy hooks: named one-shot commands a signed HTTP POST can trigger, independent of the app's
 # run state. The ping URL is https://<management.host>/hooks/<app>/<hook>. Every ping presents

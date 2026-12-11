@@ -219,6 +219,9 @@
     </div>
     <div class="app-status">
       <span class="badge">{props.app.state}</span>
+      {#if props.app.pr_parent}
+        <a class="badge badge-pr" href="#/app?app={props.app.pr_parent}" title="PR copy of {props.app.pr_parent}: open it">{props.app.pr_ref.startsWith('c') ? 'commit ' + props.app.pr_ref.slice(1) : 'PR #' + props.app.pr_ref} of {props.app.pr_parent}</a>
+      {/if}
       {#if state.pubsub.length}
         <a class="badge badge-success badge-pubsub" href="#/pubsub" title="Realtime hub: {state.pubsub.join(', ')}">PubSub</a>
       {/if}

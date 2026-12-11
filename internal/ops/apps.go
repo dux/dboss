@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -63,7 +64,22 @@ func (s *Service) restart(name, process string) error {
 	return s.runtime.Restart(name)
 }
 
+// destroy removes an app; a parent's PR copies go first, since they are named after it and have no
+// use without it.
 func (s *Service) destroy(name string) error {
+	// Only a destroy that can succeed takes the copies along; the runtime reports the rest.
+	if snapshot, err := s.runtime.Snapshot(name); err == nil && snapshot.Deletable {
+		cfg := s.runtime.HostConfig()
+		for _, pr := range copyNames(cfg, name) {
+			lock := s.appLock(pr)
+			lock.Lock()
+			err := s.removeCopy(cfg, pr)
+			lock.Unlock()
+			if err != nil {
+				return fmt.Errorf("destroy PR copy %s: %w", pr, err)
+			}
+		}
+	}
 	if err := s.runtime.Destroy(name); err != nil {
 		return err
 	}
@@ -122,9 +138,14 @@ func (s *Service) Hooks(name string) ([]supervisor.HookInfo, error) { return s.r
 // runHook starts one deploy hook now.
 func (s *Service) runHook(name, hook string) error { return s.runtime.RunHook(name, hook) }
 
-// HostHookToken returns the token a ping to a host-level hook must present.
-func (s *Service) HostHookToken(name string) (string, error) {
-	return s.runtime.HostHookToken(name)
+// PRHookToken returns the token a ping to an app's pr webhook must present; an app without
+// `hooks: {pr: true}` has no such hook.
+func (s *Service) PRHookToken(name string) (string, error) {
+	snapshot, err := s.runtime.Snapshot(name)
+	if err != nil || !snapshot.PRHook {
+		return "", fault.Invalidf("unknown hook %q", config.PRHook)
+	}
+	return s.WebhookToken(), nil
 }
 
 // DbossToken is tokens.dboss of the live host config: the admin credential of /api, which hook

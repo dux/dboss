@@ -49,7 +49,6 @@ func (f *fakeRuntime) Hooks(string) ([]supervisor.HookInfo, error) { return nil,
 func (f *fakeRuntime) HookToken(string, string) (string, error) {
 	return "", nil
 }
-func (f *fakeRuntime) HostHookToken(string) (string, error) { return "", nil }
 func (f *fakeRuntime) Exec(string, []string, time.Duration) (supervisor.ExecResult, error) {
 	return supervisor.ExecResult{}, nil
 }

@@ -284,3 +284,34 @@ func TestHostWithoutManagementHasNoConsole(t *testing.T) {
 		t.Fatalf("host console = %v %q, want off", cfg.ConsoleEnabled(), cfg.ConsoleURL())
 	}
 }
+
+// A PR copy reads _prod over the base and _pr over both; every other session drops _pr.
+func TestPRProfilePrecedence(t *testing.T) {
+	document := "procfile:\n  web:\n    command: ./server\n    command_prod: ./server -e production\n    command_pr: ./server -e review\n    host: [demo.lvh.me]\n    host_dev: [dev.lvh.me]\nidle_stop_prod: 1h\nidle_stop_pr: 30m\nstop_signal_pr: SIGINT\n"
+	resolved, err := PRProfile([]byte(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := resolved["procfile"].(map[string]any)["web"].(map[string]any)
+	if web["command"] != "./server -e review" || resolved["idle_stop"] != "30m" || resolved["stop_signal"] != "SIGINT" {
+		t.Fatalf("resolved = %v", resolved)
+	}
+	if hosts := web["host"].([]any); len(hosts) != 1 || hosts[0] != "demo.lvh.me" {
+		t.Fatalf("host = %v", web["host"])
+	}
+	for _, key := range []string{"command_prod", "command_pr", "host_dev"} {
+		if _, ok := web[key]; ok {
+			t.Fatalf("%s survived: %v", key, web)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), FileName)
+	writeConfigFile(t, path, document)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command := cfg.App.Procfile["web"].Command; command != "./server" || cfg.App.StopSignal == "SIGINT" {
+		t.Fatalf("dev session read _pr: command %q, stop_signal %q", command, cfg.App.StopSignal)
+	}
+}

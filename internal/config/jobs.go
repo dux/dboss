@@ -16,10 +16,14 @@ import (
 var jobName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 // ValidAppName checks the folder name of an app dboss creates itself. Existing folders are not
-// held to it; it keeps a created name usable in URLs, cgroup paths and log databases.
+// held to it; it keeps a created name usable in URLs, cgroup paths and log databases. The PR copy
+// prefix is reserved for the copies pr-deploy creates.
 func ValidAppName(name string) error {
 	if !jobName.MatchString(name) {
 		return fmt.Errorf("invalid app name %q: use lowercase letters, digits, - and _, starting with a letter", name)
+	}
+	if strings.HasPrefix(name, PRAppPrefix) {
+		return fmt.Errorf("invalid app name %q: the %s prefix is reserved for PR copies", name, PRAppPrefix)
 	}
 	return nil
 }
@@ -65,45 +69,11 @@ func validateHooks(hooks map[string]Hook) error {
 		if !jobName.MatchString(name) {
 			return keyErr("hooks", "invalid hook name %q", name)
 		}
-		if hasBuiltinFields(hook) {
-			return keyErr("hooks."+name, "uses github_pr options; those are only valid on the host github_pr hook")
-		}
 		if strings.TrimSpace(hook.Command) == "" {
 			return keyErr("hooks."+name+".command", "must not be empty")
 		}
 		if hook.Timeout < 0 {
 			return keyErr("hooks."+name+".timeout", "cannot be negative")
-		}
-	}
-	return nil
-}
-
-// BuiltinGithubPR is the reserved host hook name that deploys a branch as an app from a template.
-const BuiltinGithubPR = "github_pr"
-
-// hasBuiltinFields reports whether a hook uses options that only the github_pr built-in reads.
-func hasBuiltinFields(hook Hook) bool {
-	return hook.Repo != "" || hook.Template != nil
-}
-
-// validateHostHooks checks the host-level hooks block: only the github_pr built-in is supported
-// there for now, and it must carry a template with a name.
-func validateHostHooks(hooks map[string]Hook) error {
-	for name, hook := range hooks {
-		if !jobName.MatchString(name) {
-			return keyErr("hooks", "invalid hook name %q", name)
-		}
-		if name != BuiltinGithubPR {
-			return keyErr("hooks."+name, "host hooks support only the built-in %q", BuiltinGithubPR)
-		}
-		if strings.TrimSpace(hook.Command) != "" {
-			return keyErr("hooks."+name, "the built-in %q takes no command; it deploys and restarts itself", BuiltinGithubPR)
-		}
-		if len(hook.Template) == 0 {
-			return keyErr("hooks."+name+".template", "must define the app the preview runs")
-		}
-		if _, ok := hook.Template["name"]; !ok {
-			return keyErr("hooks."+name+".template.name", "is required")
 		}
 	}
 	return nil
@@ -135,11 +105,6 @@ type Hook struct {
 	Disabled bool     `yaml:"disabled" json:"disabled"`
 	// Pull marks the scalar shorthand; the pull job then authenticates with tokens.github.
 	Pull bool `yaml:"-" json:"pull,omitempty"`
-
-	// The fields below configure the built-in github_pr host hook. They are invalid on an app
-	// hook and on any other host hook name.
-	Repo     string         `yaml:"repo" json:"repo,omitempty"`
-	Template map[string]any `yaml:"template" json:"template,omitempty"`
 }
 
 // PullHook fast-forwards the current branch and restarts after a successful pull.
@@ -226,8 +191,9 @@ func (h *Hook) UnmarshalYAML(node *yaml.Node) error {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
 			switch key := node.Content[i].Value; key {
-			case "command", "timeout", "restart", "overlap", "disabled",
-				"repo", "template":
+			case "command", "timeout", "restart", "overlap", "disabled":
+			case "repo", "template":
+				return &Error{Line: node.Content[i].Line, Key: "hooks", Message: key + " was removed with the host github_pr hook", Hint: "PR copies are per app: set hooks: {pr: true} and _pr keys in the app's dboss.yaml"}
 			case "secret":
 				return &Error{Line: node.Content[i].Line, Key: "hooks", Message: "secret was removed", Hint: "every hook is signed with tokens.dboss in dboss-server.yaml"}
 			default:

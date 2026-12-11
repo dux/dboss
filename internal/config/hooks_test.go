@@ -60,36 +60,75 @@ func TestTokensAreHostKeys(t *testing.T) {
 	}
 }
 
-func TestHostGithubPRHook(t *testing.T) {
+func TestHostFileHooksPointAtPRCopies(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ServerFileName)
-	base := "apps: ./apps\n"
-	valid := base + `hooks:
-  github_pr:
-    repo: https://github.com/example/repo.git
-    template:
-      name: $QS_BRANCH
-      host: [pr-$QS_BRANCH.example.com]
-      procfile:
-        web: ./start.sh
-`
-	cfg, err := Parse([]byte(valid), path)
+	for name, body := range map[string]string{
+		"old github_pr": "hooks:\n  github_pr:\n    repo: https://github.com/example/repo.git\n    template:\n      name: x\n",
+		"any host hook": "hooks:\n  deploy:\n    command: ./run\n",
+	} {
+		_, err := Parse([]byte("apps: ./apps\n"+body), path)
+		if err == nil || !strings.Contains(err.Error(), "hooks: {pr: true}") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestPRHook(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	app, err := ParseApp([]byte("procfile:\n  web: ./server\nhooks:\n  pr: true\n"), path, Default().Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
-	hook := cfg.HostHooks["github_pr"]
-	if hook.Repo == "" || hook.Template == nil {
-		t.Fatalf("github_pr = %+v", hook)
+	if !app.PRHook || len(app.Hooks) != 0 {
+		t.Fatalf("pr hook = %v, hooks = %+v", app.PRHook, app.Hooks)
 	}
-	for name, body := range map[string]string{
-		"unknown hook": "hooks:\n  deploy:\n    command: ./run\n",
-		"command set":  "hooks:\n  github_pr:\n    command: ./run\n    template:\n      name: x\n",
-		"no template":  "hooks:\n  github_pr:\n    repo: x\n",
-		"no name":      "hooks:\n  github_pr:\n    template:\n      procfile:\n        web: ./start\n",
-		"setup":        "hooks:\n  github_pr:\n    setup: {command: ./x}\n    template:\n      name: x\n",
+	if _, err := ParseApp([]byte("procfile:\n  web: ./server\nhooks:\n  pr:\n    command: ./run\n"), path, Default().Defaults); err == nil || !strings.Contains(err.Error(), "takes no options") {
+		t.Fatalf("pr hook with a command: %v", err)
+	}
+}
+
+func TestPRRefs(t *testing.T) {
+	for ref, want := range map[string]PRRef{
+		"12":        {Number: 12},
+		" 999999 ":  {Number: 999999},
+		"1234567":   {Commit: "1234567"},
+		"1A2B3C4":   {Commit: "1a2b3c4"},
+		"deadbeef1": {Commit: "deadbeef1"},
 	} {
-		if _, err := Parse([]byte(base+body), path); err == nil {
-			t.Errorf("%s was accepted", name)
+		if got, err := ParsePRRef(ref); err != nil || got != want {
+			t.Errorf("ParsePRRef(%q) = %+v, %v; want %+v", ref, got, err, want)
 		}
+	}
+	for _, ref := range []string{"", "0", "012", "123456z", "abc", strings.Repeat("a", 41), "feature/x"} {
+		if _, err := ParsePRRef(ref); err == nil {
+			t.Errorf("ParsePRRef(%q) was accepted", ref)
+		}
+	}
+	commit := "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d"
+	short, _ := ParsePRRef("1a2b3c4")
+	long, _ := ParsePRRef(commit)
+	if short.Label(commit) != "c1a2b3c4d" || long.Label(commit) != "c1a2b3c4d" || !long.FullCommit() || short.FullCommit() {
+		t.Fatalf("labels = %q, %q", short.Label(commit), long.Label(commit))
+	}
+	if !short.Matches("c1a2b3c4d") || !long.Matches("c1a2b3c4d") || short.Matches("12") || (PRRef{Number: 12}).Matches("c1a2b3c4d") {
+		t.Fatal("Matches mixed up a pull request and a commit")
+	}
+}
+
+func TestPRAppNames(t *testing.T) {
+	for _, tc := range []struct{ parent, label string }{{"shop", "12"}, {"my_shop", "7"}, {"a-b_c", "c1a2b3c4d"}} {
+		parent, label, ok := ParsePRApp(PRApp(tc.parent, tc.label))
+		if !ok || parent != tc.parent || label != tc.label {
+			t.Errorf("round trip of %+v = %q, %q, %v", tc, parent, label, ok)
+		}
+	}
+	for _, name := range []string{"shop", "dboss_pr_shop", "dboss_pr__12", "dboss_pr_shop_x1", "dboss_pr_shop_c123", "dboss_pr_shop_012"} {
+		if _, _, ok := ParsePRApp(name); ok {
+			t.Errorf("ParsePRApp(%q) accepted", name)
+		}
+	}
+	if err := ValidAppName("dboss_pr_shop_12"); err == nil {
+		t.Fatal("the PR copy prefix was accepted as an app name")
 	}
 }
 

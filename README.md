@@ -279,6 +279,7 @@ headers_prod:
 ```
 
 The suffix works at every depth and inside free-form maps such as `procfile`, `env` and `headers`; the value replaces the base key outright, so a block override names the leaf key it changes (`alerts: {error_rate_dev: 0}`) rather than restating the block. A `<key>_dev` or `<key>_prod` is checked against the schema in both modes, so a typo is caught whichever session reads it.
+A `_pr` suffix is a third profile, read only by a PR copy (see [PR copies](#pr-copies)): a copy applies `_pr`, then `_prod`, then the base key, and every normal load drops `_pr` keys.
 Every app-level key can be set once under `defaults:` in the host file and repeated at the top level of an app file; the app value wins key by key.
 `dboss config --keys [filter]` lists every key grouped by block, with a one-line description, its default and, when useful, an example; the same list is behind the Help button in the console's Configuration view.
 `dboss config --reference` prints the long annotated reference, and `dboss config [app] -d` prints a resolved config with every default filled in.
@@ -288,7 +289,7 @@ Every app-level key can be set once under `defaults:` in the host file and repea
 ```
 $ dboss config --keys tokens
 Tokens  (dboss-server.yaml)
-  tokens.github   outbound: personal access token a pull hook, a github_pr preview and dboss add use for a private GitHub repo; consumed from the process environment only  e.g. $GITHUB_TOKEN
+  tokens.github   outbound: personal access token a pull hook, a PR copy and dboss add use for a private GitHub repo; consumed from the process environment only  e.g. $GITHUB_TOKEN
   tokens.dboss    inbound: every /api call presents it and it grants every action; /hooks pings and /metrics accept it too; unset refuses the API                           e.g. $DBOSS_TOKEN
   tokens.webhook  inbound: the token /hooks ping URLs carry and /metrics takes; empty derives it from tokens.dboss (dboss token prints it)                                  e.g. $DBOSS_WEBHOOK_TOKEN
 ```
@@ -851,46 +852,79 @@ Each step runs in the app folder with the cron and hook environment (no `PORT`) 
 * `destroy` runs after `dboss destroy` has stopped and detached the app, before its folder is removed. It is cleanup: a failure is logged and sends `hook-failed`, and the destroy still completes.
 * An app with `db.pg` gets its database between its `branch` step and `create`, so `create`, `start` and `destroy` already see `DATABASE_URL` (see [A database per app](#a-database-per-app)).
 
-## GitHub PR previews
+## PR copies
 
-A host can declare one built-in `github_pr` hook that turns a branch into a short-lived app, so a Git host webhook creates, updates and tears down PR previews with no runner and no SSH deploy script.
-The hook is host-level and answered at `https://<management.host>/hooks/github_pr`, signed with the webhook token like every hook; one path segment is a host hook, two are an app hook.
+A PR copy is a short-lived second instance of an app, built from one pull request or one commit, so every open PR gets its own URL on the box that already runs the app.
+A Git host webhook creates, updates and removes it with no runner and no SSH deploy script.
+
+An app opts in with `hooks: {pr: true}` in its own file, which enables the webhook `POST https://<management.host>/hooks/<app>/pr`.
+It is signed like every hook (webhook token, `tokens.dboss`, or a GitHub HMAC) and takes no options; a mapping is an error, and it is not a command hook.
+A host file that still has `hooks:` fails to load ("was removed from the host file"): move it to `hooks: {pr: true}` in the app and the `_pr` keys below.
+
+`_pr` is a third profile suffix next to `_dev` and `_prod`.
+A copy reads its commit's own `dboss.yaml` with `_prod` applied and then `_pr` on top, so `_pr` beats `_prod` beats the base key; every other load drops `_pr` keys.
+Like the others, a `_pr` key replaces the base value outright, so a block override names the leaf key.
+`$PR_REF` is the only variable: the PR number (`12`) or `c` plus the first 8 hex digits of the commit (`c1a2b3c4d`).
+It is expanded in every string value of the copy's file, commands included.
 
 ```yaml
-hooks:
-  github_pr:
-    repo: https://github.com/owner/repo.git       # fallback when the ping omits repo
-    template:
-      name: $QS_BRANCH
-      host: [pr-$QS_BRANCH.example.com]
-      autostart: false
-      deletable: true
-      lifecycle:
-        create: bin/setup-db      # once, on the first deploy
-        destroy: bin/drop-db      # when the PR closes
-      procfile:
-        web: {command: ./start.sh, health: /up}
+domain: example.com
+hooks: {pr: true}
+procfile:
+  web:
+    command: ./start.sh
+    subdomain: shop
+    subdomain_pr: pr-$PR_REF   # pr-12.example.com
+idle_stop_pr: 30m
+backup_pr: false
+db:
+  pg: shop
+  pg_pr: shop_pr_$PR_REF       # one database per copy
+lifecycle:
+  destroy: bin/drop-cache $PR_REF
 ```
 
-The ping carries the branch and a few query params: `action`, `branch`, `repo`, `num`.
-A GitHub Action step can send them straight from the event, so nothing has to parse the webhook body:
+The ref is 1-6 digits for a PR number, or 7-40 hex digits for a commit; the length alone decides.
+A PR head is read with `git ls-remote <remote> refs/pull/<n>/head`, falling back to `refs/merge-requests/<n>/head` for GitLab, so a fork PR needs no fork URL.
+A short hash is resolved by a blobless fetch of every branch and PR ref followed by `rev-parse`; an unknown or ambiguous hash is an error.
+The remote is the parent checkout's tracking remote, else `origin`, and `tokens.github` authenticates GitHub over https.
+
+The copy is the folder `dboss_pr_<parent>_<label>` in the apps root, such as `dboss_pr_shop_12` or `dboss_pr_shop_c1a2b3c4d`.
+`dboss add` and the console refuse that prefix, and discovery sorts copies after every other app so a copy never takes a real app's host.
+
+* `pr-deploy` fetches that one commit (depth 1) into a fresh repository on the local branch `pr-<label>`, renders the commit's `dboss.yaml` as above and writes it as a full `dboss.local.yaml` (excluded in `.git/info/exclude`) with `hooks`, `server`, `deploy` and `branch` dropped and `deletable: true` set. It waits for the start.
+* A copy has no pull hook. When it exists at another commit, or with `--force`, it is deleted (its `destroy` step runs) and created again; at the same commit it is only started. A new commit therefore runs `destroy` and then `create`, and the URL is down in between. Keep data across pushes by not dropping the database in `destroy`: `db.pg` reuses the database it owns.
+* A host that a live app already serves is refused before the rescan, and a failed create removes the folder.
+* The parent's server-only files (`.env`, `.env.local`, `dboss.local.yaml`) are not copied; a copy runs only committed files plus its rendered `dboss.local.yaml`.
+* `pr-close` stops the copy, runs its `destroy` step and removes the folder; a missing copy is no error. Destroying a deletable parent destroys its copies first.
+* Both actions run through `ops` and are audited as `pr-deploy` and `pr-close` on the parent, naming the copy, the result and the commit.
 
 ```sh
-curl -fsS -X POST "https://dboss.example/hooks/github_pr?token=${{ secrets.DBOSS_TOKEN }}&action=${{ github.event.action }}&branch=${{ github.head_ref }}&repo=${{ github.event.pull_request.head.repo.clone_url }}&num=${{ github.event.number }}"
+dboss pr deploy 12 --app shop        # or a commit hash; --force recreates at the same commit
+dboss pr close 12 --app shop
+dboss pr ls                          # every copy, or --app shop
+ssh server dboss pr deploy 12 --app shop   # from a laptop
 ```
 
-Every query param becomes `QS_<NAME>` for the hook.
-`action=closed` destroys the app, which runs its `destroy` step and removes the checkout, so the template needs `deletable: true`; any other action checks out the branch tip, writes the app config from `template`, and restarts the app, which runs its `create` and `start` steps.
-A private `repo` over HTTPS is pulled with `tokens.github`; a fork PR works because the caller passes the head repo's clone URL.
-Events for one branch are serialized, so two pushes cannot race the same checkout, while different branches deploy in parallel.
+`--app` defaults to the app of the current folder; `ls` without it lists all copies, each with its parent, ref, commit, state, URLs and a link to the PR (`/pull/N` or `/commit/sha` on GitHub, `/-/merge_requests/N` or `/-/commit/sha` on GitLab).
+The API takes the same actions with `Authorization: Bearer $DBOSS_TOKEN`:
 
-`template` is an app file with `$VAR` and `${VAR}` interpolation.
-A value in a `host` or `canonical_host` field is sanitized as a DNS label (`/` and `_` become `-`); every other field is an identifier (`/` becomes `_`).
-A top-level `host` is the default for every procfile entry that declares no `host` or `subdomain`.
-The preview-only `name` key names the app folder, sanitized the same way, and `main` and `development` are refused.
+```sh
+curl -fsS -X POST https://dboss.example/api/pr-deploy -H "Authorization: Bearer $DBOSS_TOKEN" -d '{"app":"shop","ref":"12"}'
+```
 
-Every step is audited under actor `hook:github_pr` (`config-write`, `deploy`, `stop`, `destroy`).
-The preview runs like any other app, so the console, request log, metrics and `dboss ls` all see it.
+`/api/pr-close` and `/api/pr-list` work the same way.
+
+The webhook takes a GitHub `pull_request` body (`action`, `number`) or the query params `action` and `ref`.
+`closed` runs `pr-close`; `opened`, `reopened`, `synchronize`, `ready_for_review` or no action runs `pr-deploy`; any other action is answered 200 and ignored.
+It answers 202 and works in the background, and a GitHub `ping` is acknowledged.
+
+```sh
+curl -fsS -X POST "https://dboss.example/hooks/shop/pr?token=$DBOSS_TOKEN&action=synchronize&ref=12"
+```
+
+In the console a copy's card shows a "PR #12 of shop" or "commit 1a2b3c4d of shop" badge that links to the parent, and the overview lists copies right after their parent.
+The copy is a normal app otherwise, so the request log, metrics and `dboss ls` all see it.
 
 ## PubSub channels
 
@@ -1095,8 +1129,8 @@ defaults:
 backup:
   rotation: month               # the rest is inherited
 
-# a preview template
-backup: false
+# a PR copy skips backups
+backup_pr: false
 ```
 
 * With a bucket set, every dump is uploaded once it lands on the box, as `<prefix>/<week|month|manual>/<hostname>/<database>/BACKUP_<timestamp>.zip`, with a path-style request signed with AWS Signature Version 4 (AWS, Hetzner Object Storage, MinIO and R2 take it). A bucket needs `endpoint`, `access_key` and `secret_key`; an empty `region` signs for `us-east-1`.
@@ -1498,8 +1532,8 @@ internal/pages/       the built-in page template and logo, the page lookup chain
 internal/authcog/     AuthCog sign-in flow shared by the console and the per-app proxy gate
 internal/pubsub/      realtime channel hubs served in front of a web process
 internal/schedule/    cron expression parsing and the daily HH:MM timer
-internal/preview/     github_pr preview requests and app file templates
-internal/git/         token-authenticated clone and reset for deploys and previews
+internal/preview/     PR copy rendering: the commit's app file with _prod and _pr applied
+internal/git/         token-authenticated clone and reset for deploys, plus PR head lookup and commit fetch for PR copies
 internal/fsutil/      atomic writes for the daemon's state files
 internal/httpx/       request helpers shared by the console, proxy and pubsub
 internal/alerts/      error-rate and slow-request checks over the request log

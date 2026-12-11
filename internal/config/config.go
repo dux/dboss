@@ -43,13 +43,12 @@ type Config struct {
 	Defaults       Defaults   `yaml:"defaults" json:"defaults"`
 	Notify         Notify     `yaml:"notify" json:"notify"`
 	Postgres       Postgres   `yaml:"postgres" json:"postgres"`
-	// HostHooks and Pages are the host-level hooks: and pages: of the root file. They share their
-	// key with the app file, so Parse copies them out of the embedded appFile.
-	HostHooks map[string]Hook `yaml:"-" json:"-"`
-	Pages     string          `yaml:"-" json:"pages"`
+	// Pages is the host-level pages: of the root file. It shares its key with the app file, so
+	// Parse copies it out of the embedded appFile.
+	Pages string `yaml:"-" json:"pages"`
 }
 
-// Tokens are the credentials of the host. Github is outbound: a pull hook and a preview checkout
+// Tokens are the credentials of the host. Github is outbound: a pull hook and a PR copy checkout
 // use it for a private repository. Dboss is inbound and grants every action; Webhook is the
 // lower one hook pings and /metrics present (see WebhookToken).
 type Tokens struct {

@@ -63,7 +63,7 @@ func addRuntime(t *testing.T, existing ...supervisor.Snapshot) *fakeRuntime {
 			if err != nil {
 				continue
 			}
-			f.snapshots = append(f.snapshots, supervisor.Snapshot{Name: entry.Name(), Hosts: app.Hosts, WebProcesses: supervisor.WebProcessSnapshots(app.WebProcesses)})
+			f.snapshots = append(f.snapshots, supervisor.Snapshot{Name: entry.Name(), Dir: filepath.Join(cfg.Apps, entry.Name()), Hosts: app.Hosts, WebProcesses: supervisor.WebProcessSnapshots(app.WebProcesses), Deletable: app.Deletable})
 		}
 	}}
 }

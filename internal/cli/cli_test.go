@@ -537,3 +537,49 @@ func TestPrintEventsQuery(t *testing.T) {
 		t.Fatalf("output = %s", out.String())
 	}
 }
+
+func TestParsePR(t *testing.T) {
+	c := CLI{In: strings.NewReader(""), Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
+	dir := filepath.Join(t.TempDir(), "shop")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	appFile := filepath.Join(dir, config.FileName)
+	if err := os.WriteFile(appFile, []byte("procfile:\n  web: ./server\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parse := func(args ...string) (ops.Request, error) {
+		opts, err := commonArgs(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.parseRemote("pr", opts, &workdir{explicit: appFile})
+	}
+	for name, tc := range map[string]struct {
+		args []string
+		want ops.Request
+	}{
+		"deploy from the folder": {[]string{"deploy", "12"}, ops.Request{Method: ops.ActionPRDeploy, App: "shop", Ref: "12"}},
+		"deploy flags after":     {[]string{"deploy", "1a2b3c4", "--app", "store", "--force"}, ops.Request{Method: ops.ActionPRDeploy, App: "store", Ref: "1a2b3c4", Force: true}},
+		"close":                  {[]string{"close", "--app", "store", "12"}, ops.Request{Method: ops.ActionPRClose, App: "store", Ref: "12"}},
+		"ls every app":           {[]string{"ls"}, ops.Request{Method: ops.ActionPRList}},
+		"ls one app":             {[]string{"ls", "--app", "store"}, ops.Request{Method: ops.ActionPRList, App: "store"}},
+	} {
+		got, err := parse(tc.args...)
+		if err != nil || got.Method != tc.want.Method || got.App != tc.want.App || got.Ref != tc.want.Ref || got.Force != tc.want.Force {
+			t.Errorf("%s = %+v, %v", name, got, err)
+		}
+	}
+	for name, args := range map[string][]string{
+		"no command":      nil,
+		"unknown command": {"open", "12"},
+		"deploy no ref":   {"deploy"},
+		"two refs":        {"deploy", "12", "13"},
+		"force on close":  {"close", "12", "--force"},
+		"ref on ls":       {"ls", "12"},
+	} {
+		if _, err := parse(args...); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

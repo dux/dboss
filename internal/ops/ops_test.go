@@ -23,6 +23,7 @@ type fakeRuntime struct {
 	destroyErr error
 	host       *config.Config
 	onRescan   func(*fakeRuntime)
+	onDestroy  func(*fakeRuntime, string)
 }
 
 func (f *fakeRuntime) Snapshots() []supervisor.Snapshot {
@@ -70,6 +71,9 @@ func (f *fakeRuntime) RestartProcess(name, process string) error {
 
 func (f *fakeRuntime) Destroy(name string) error {
 	f.actions = append(f.actions, "destroy "+name)
+	if f.onDestroy != nil && f.destroyErr == nil {
+		f.onDestroy(f, name)
+	}
 	return f.destroyErr
 }
 
@@ -94,10 +98,6 @@ func (f *fakeRuntime) Hooks(name string) ([]supervisor.HookInfo, error) {
 }
 
 func (f *fakeRuntime) HookToken(name, hook string) (string, error) {
-	return "secret", nil
-}
-
-func (f *fakeRuntime) HostHookToken(name string) (string, error) {
 	return "secret", nil
 }
 

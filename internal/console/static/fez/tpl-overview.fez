@@ -20,6 +20,23 @@
       const apps = this.globalState.apps || []
       this.state.running = apps.filter((app) => app.state === 'running').length
       this.state.hourly = apps.reduce((total, app) => total + Number(app.request_rates?.last_hour || 0), 0)
+      this.state.ordered = this.groupCopies(apps)
+    }
+
+    // groupCopies puts every PR copy right after its parent; a copy whose parent is gone keeps its
+    // own place.
+    groupCopies(apps) {
+      const names = new Set(apps.map((app) => app.name))
+      const copies = {}
+      for (const app of apps) {
+        if (app.pr_parent && names.has(app.pr_parent)) (copies[app.pr_parent] ||= []).push(app)
+      }
+      const ordered = []
+      for (const app of apps) {
+        if (app.pr_parent && names.has(app.pr_parent)) continue
+        ordered.push(app, ...(copies[app.name] || []))
+      }
+      return ordered
     }
 
     refresh() {
@@ -195,7 +212,7 @@
       <span>Reading live state from the daemon.</span>
     </div>
   {:else}
-    {#each globalState.apps as app}
+    {#each state.ordered as app}
       <db-app-card :app="app" />
     {:else}
       <div class="card empty-state">

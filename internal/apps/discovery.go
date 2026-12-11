@@ -116,20 +116,26 @@ func Discover(cfg config.Config) ([]*App, []error, error) {
 	return resolveHosts(found, invalid)
 }
 
-// appNames lists the entries of an apps directory, in name order, skipping dotfiles.
+// appNames lists the entries of an apps directory, in name order, skipping dotfiles. PR copies
+// come after every other app: order decides host precedence, so a copy can never take a host from
+// a real app, not even after a restart.
 func appNames(root string) ([]string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, fmt.Errorf("apps directory: %w", err)
 	}
 	names := make([]string, 0, len(entries))
+	var copies []string
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".") {
-			continue
+		switch name := entry.Name(); {
+		case strings.HasPrefix(name, "."):
+		case strings.HasPrefix(name, config.PRAppPrefix):
+			copies = append(copies, name)
+		default:
+			names = append(names, name)
 		}
-		names = append(names, entry.Name())
 	}
-	return names, nil
+	return append(names, copies...), nil
 }
 
 // Lookup discovers every app and returns the one called name, or its scan error when it is
@@ -323,9 +329,14 @@ func buildApp(name, dir string, appCfg config.App) (*App, error) {
 		merge(fileEnv, values)
 	}
 	branch, branchURL, gitConnected := gitSource(dir)
+	if strings.HasPrefix(name, config.PRAppPrefix) {
+		// A copy sits on its own local pr-<label> branch, which the git host does not have.
+		branchURL = ""
+	}
 	_, checkout := findGitDir(dir)
 	hooks := buildHooks(appCfg.Hooks, appCfg.Branch)
-	if _, configured := hooks["deploy"]; !configured && gitConnected {
+	// A PR copy changes only through pr-deploy, so its checkout gets no pull hook.
+	if _, configured := hooks["deploy"]; !configured && gitConnected && !strings.HasPrefix(name, config.PRAppPrefix) {
 		hooks["deploy"] = buildHook("deploy", config.PullHook(), appCfg.Branch)
 	}
 	lifecycle := buildLifecycle(appCfg.Lifecycle)

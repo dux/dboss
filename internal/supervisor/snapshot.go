@@ -100,6 +100,10 @@ type Snapshot struct {
 	WebProcesses []WebProcessSnapshot `json:"web_processes"`
 	Autostart    bool                 `json:"autostart"`
 	Deletable    bool                 `json:"deletable"`
+	// PRHook is the app's `hooks: {pr: true}`; PRParent and PRRef are set on a PR copy, from its name.
+	PRHook   bool   `json:"pr_hook,omitempty"`
+	PRParent string `json:"pr_parent,omitempty"`
+	PRRef    string `json:"pr_ref,omitempty"`
 	// Database is the app's db.pg database, empty when it has none.
 	Database     string            `json:"database,omitempty"`
 	WakeButton   bool              `json:"wake_button,omitempty"`

@@ -292,6 +292,8 @@ type App struct {
 	Deletable    bool               `yaml:"deletable" json:"deletable"`
 	Cron         map[string]CronJob `yaml:"cron" json:"cron"`
 	Hooks        map[string]Hook    `yaml:"hooks" json:"hooks"`
+	// PRHook is `hooks: {pr: true}`: the app's webhook may create and close its PR copies.
+	PRHook bool `yaml:"-" json:"pr_hook,omitempty"`
 	// Lifecycle maps a step (create, start, destroy) to the command dboss runs at that point.
 	Lifecycle map[string]LifecycleCommand `yaml:"lifecycle" json:"lifecycle,omitempty"`
 	// DB is the app's own PostgreSQL database, created before the processes start.
@@ -778,6 +780,9 @@ func buildApp(raw appFile, defaults Defaults, dev bool, name string) (App, error
 		return App{}, err
 	}
 	if err := validateCron(app.Cron); err != nil {
+		return App{}, err
+	}
+	if err := extractPRHook(&app); err != nil {
 		return App{}, err
 	}
 	if err := validateHooks(app.Hooks); err != nil {

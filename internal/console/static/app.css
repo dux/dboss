@@ -848,13 +848,15 @@ input[type="radio"] {
 
 .badge-pubsub,
 .badge-vibe,
-.badge-sandbox {
+.badge-sandbox,
+.badge-pr {
   text-decoration: none;
   text-transform: none;
 }
 
 .badge-vibe,
-.badge-sandbox {
+.badge-sandbox,
+.badge-pr {
   --state-color: var(--primary);
 }
 

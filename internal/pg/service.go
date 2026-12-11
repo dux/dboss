@@ -10,6 +10,7 @@ import (
 	"dboss/internal/logx"
 	"dboss/internal/notify"
 	"dboss/internal/schedule"
+	"dboss/internal/secret"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -40,6 +41,14 @@ type Service struct {
 
 	running         map[string]bool
 	lastDetectError string
+
+	// apps lists every app's db.pg database for the daily dump; nil backs up the host list only.
+	apps AppSource
+	// ensureMu serialises db.pg provisioning; roles is the password store, opened once.
+	ensureMu  sync.Mutex
+	rolesOnce sync.Once
+	roles     *secret.Store
+	rolesErr  error
 
 	baseCtx context.Context
 	cancel  context.CancelFunc

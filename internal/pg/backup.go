@@ -18,6 +18,7 @@ import (
 	"dboss/internal/humanize"
 	"dboss/internal/logx"
 	"dboss/internal/notify"
+	"dboss/internal/s3"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -29,6 +30,9 @@ const (
 	backupAt      = "04:00"
 	backupTimeout = time.Hour
 )
+
+// upload sends a finished dump to its bucket; a variable so tests can stand in for the bucket.
+var upload = s3.Put
 
 // Backups lists every recorded dump, newest first.
 func (s *Service) Backups() []Backup { return s.catalog.list() }
@@ -75,24 +79,25 @@ func (s *Service) DeleteBackup(id string) error {
 	return s.catalog.forget(map[string]bool{id: true})
 }
 
-// BackupAll dumps every selected database. It returns the first error but always attempts every
-// database, so one failure does not skip the rest.
+// BackupAll dumps every selected database: the apps' db.pg databases with backup on and the host's
+// postgres.backups. It returns the first error but always attempts every database, so one failure
+// does not skip the rest.
 func (s *Service) BackupAll(ctx context.Context) error {
 	s.mu.RLock()
-	postgres := s.opts.postgres
+	enabled := s.opts.postgres.Enabled
 	s.mu.RUnlock()
-	if !postgres.Enabled {
+	if !enabled {
 		return errors.New("postgres is disabled")
 	}
 	if _, err := s.connection(ctx); err != nil {
 		return err
 	}
-	selected := postgres.Backups.Selected()
-	if len(selected) == 0 {
+	plans := s.plans()
+	if len(plans) == 0 {
 		return fault.Invalidf("no databases are selected for backup")
 	}
 	var firstErr error
-	for _, database := range selected {
+	for _, database := range sortedDatabases(plans) {
 		if _, err := s.BackupDatabase(ctx, database, false); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -124,12 +129,13 @@ func (s *Service) BackupDatabase(ctx context.Context, database string, manual bo
 	s.mu.RLock()
 	opts := s.opts
 	s.mu.RUnlock()
-	return s.runDump(ctx, connConfig, opts, database, manual)
+	return s.runDump(ctx, connConfig, opts, database, manual, s.planFor(database))
 }
 
 // runDump is the shared path: dump plain SQL to a temp file, zip it into place, checksum the
-// archive and record the result.
-func (s *Service) runDump(ctx context.Context, connConfig *pgx.ConnConfig, opts options, database string, manual bool) (Backup, error) {
+// archive, upload it to the plan's bucket and record the result. A failed upload keeps the dump on
+// the box and is recorded and notified on its own.
+func (s *Service) runDump(ctx context.Context, connConfig *pgx.ConnConfig, opts options, database string, manual bool, target plan) (Backup, error) {
 	started := time.Now()
 	entry := Backup{Database: database, Time: started.UTC().Format(time.RFC3339), Status: "ok", Manual: manual}
 
@@ -162,6 +168,16 @@ func (s *Service) runDump(ctx context.Context, connConfig *pgx.ConnConfig, opts 
 		return s.failed(entry, started, err)
 	}
 	entry.Bytes, entry.SHA256, entry.LocalPath = size, sum, finalPath
+	if target.s3.Configured() {
+		key := objectKey(target.s3.Prefix, rotationFolder(target.rotation, manual), hostName(), database, name)
+		if err := upload(ctx, target.s3, key, finalPath, sum, size); err != nil {
+			entry.RemoteError = err.Error()
+			logx.Warnf("postgres backup: %s: %v", database, err)
+			s.sink.Send(notify.Event{Type: notify.BackupFailed, App: database, Error: "upload: " + err.Error(), Time: time.Now()})
+		} else {
+			entry.Remote = "s3://" + target.s3.Bucket + "/" + key
+		}
+	}
 	entry.DurationMS = time.Since(started).Milliseconds()
 	if err := s.catalog.record(entry); err != nil {
 		return entry, err
@@ -254,9 +270,7 @@ func (s *Service) failed(entry Backup, started time.Time, err error) (Backup, er
 // prune removes scheduled dumps beyond their database's rotation window from disk and the catalog.
 // Manual dumps and failed entries are kept for visibility until the catalog cap drops them.
 func (s *Service) prune() {
-	s.mu.RLock()
-	opts := s.opts
-	s.mu.RUnlock()
+	plans := s.plans()
 	now := time.Now()
 	entries := s.catalog.list()
 	byDatabase := map[string][]Backup{}
@@ -265,7 +279,7 @@ func (s *Service) prune() {
 	}
 	keep := map[string]bool{}
 	for database, group := range byDatabase {
-		window := rotationWindow(opts.postgres.Backups.Rotation(database))
+		window := rotationWindow(plans[database].rotation)
 		for id := range keepSet(group, window, now) {
 			keep[id] = true
 		}

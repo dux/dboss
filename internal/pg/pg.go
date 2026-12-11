@@ -228,6 +228,9 @@ func describe(connConfig *pgx.ConnConfig) string {
 // options is the config the service is rebuilt from on every reload.
 type options struct {
 	postgres config.Postgres
+	// hostBackup is the host's defaults.backup: the bucket the databases in postgres.backups,
+	// and a manual dump of any database no app claims, are uploaded to.
+	hostBackup config.Backup
 	// dir is the host config directory; backups live under dir/pg_backup.
 	dir      string
 	stateDir string
@@ -235,5 +238,5 @@ type options struct {
 }
 
 func optionsFrom(cfg config.Config) options {
-	return options{postgres: cfg.Postgres, dir: cfg.Dir, stateDir: cfg.StateDir, logDir: cfg.LogDir}
+	return options{postgres: cfg.Postgres, hostBackup: cfg.Defaults.Backup, dir: cfg.Dir, stateDir: cfg.StateDir, logDir: cfg.LogDir}
 }

@@ -312,6 +312,9 @@ func validateWeb(w Web) error {
 	if err := validateEvents(w.Events); err != nil {
 		return err
 	}
+	if err := validateBackup(w.Backup); err != nil {
+		return err
+	}
 	if err := validateAuth(w); err != nil {
 		return err
 	}

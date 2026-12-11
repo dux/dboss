@@ -73,6 +73,9 @@ var keySpecs = map[string]KeySpec{
 	"lifecycle": {Block: "lifecycle", Name: "Lifecycle commands", Description: "commands run at a lifecycle step: create once before the first start, start before every start (the processes wait for it), destroy after the app is stopped, before its folder is removed; a command or {command, timeout}, default timeout 3m", Example: "{create: bin/setup-db, start: {command: bin/migrate, timeout: 10m}, destroy: bin/cleanup}"},
 	"hooks":     {Block: "hooks", Name: "Deploy hooks", Description: "named one-shot commands triggered by a ping to /hooks/<app>/<hook> signed with tokens.dboss; a bare true pulls the current branch and restarts", Example: "{deploy: true}"},
 
+	// --- Database ---
+	"db.pg": {Block: "db", Name: "PostgreSQL database", Description: "database and login role dboss creates on the host PostgreSQL server (postgres.dsn) before the app starts, after the branch step and before create; every command gets DATABASE_URL, PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD; lowercase letters, digits and _", Example: "myapp"},
+
 	// --- Runtime ---
 	"idle_stop":           {Block: "runtime", Name: "Idle stop", Description: "stop the app after this long without proxied requests; 0 never", Example: "30m"},
 	"liveness_interval":   {Block: "runtime", Name: "Liveness interval", Description: "poll interval of the ongoing check once a web process is ready; a hand-run session uses 5m", Example: "30s"},
@@ -130,4 +133,14 @@ var keySpecs = map[string]KeySpec{
 	"events.retention": {Block: "events", Name: "Event retention", Description: "how long raw events from log/*.json.log are kept; daily counts and facets stay; 0 stops ingesting events", Example: "90d"},
 	"events.views":     {Block: "events", Name: "Saved views", Description: "named filters, shown in the console and written to events/views.sql as DuckDB views", Example: "{pro_checkouts: \"checkout_completed plan:pro\"}"},
 	"events.funnels":   {Block: "events", Name: "Funnels", Description: "named funnels: by (user, anon, tenant), window, breakdown and 2-10 steps of name and filter", Example: "{checkout: {by: user, window: 7d, steps: [...]}}"},
+
+	// --- Backups ---
+	"backup.enabled":       {Block: "backup", Name: "Back up", Description: "dump the app's db.pg database in the daily 04:00 run; backup: false turns it off, writing the block turns it on unless enabled: false", Example: "false"},
+	"backup.rotation":      {Block: "backup", Name: "Rotation", Description: "how long scheduled dumps stay on the box: week keeps 7 days, month 30; uploaded copies are kept by the bucket's own lifecycle rules", Enum: []string{"week", "month"}},
+	"backup.s3.endpoint":   {Block: "backup", Name: "S3 endpoint", Description: "S3-compatible endpoint every dump is uploaded to once it lands on the box (path-style requests)", Example: "https://fsn1.your-objectstorage.com"},
+	"backup.s3.region":     {Block: "backup", Name: "S3 region", Description: "signing region; empty means us-east-1", Example: "fsn1"},
+	"backup.s3.bucket":     {Block: "backup", Name: "S3 bucket", Description: "bucket the dumps go to; empty uploads nothing, set needs endpoint, access_key and secret_key", Example: "dboss-backups"},
+	"backup.s3.prefix":     {Block: "backup", Name: "S3 key prefix", Description: "prefix of every object key: <prefix>/<week|month|manual>/<hostname>/<database>/<dump>.zip, so one bucket lifecycle rule per rotation folder expires the copies", Example: "rudex"},
+	"backup.s3.access_key": {Block: "backup", Name: "S3 access key", Description: "access key id; a key that may only upload is enough", Example: "$S3_ACCESS_KEY"},
+	"backup.s3.secret_key": {Block: "backup", Name: "S3 secret key", Description: "secret access key; keep it in dboss-server.local.yaml or dboss.local.yaml, or use $NAME", Example: "$S3_SECRET_KEY", Secret: true},
 }

@@ -56,6 +56,10 @@ func (a *appRuntime) beginRoll(only string, done chan error) (bool, error) {
 	if a.state != Running || len(a.spec.Config.WebProcesses) == 0 {
 		return false, nil
 	}
+	// A changed db.pg needs its db step, which only a plain restart runs.
+	if database := a.spec.Config.DB.PG; database != "" && database != a.dbName {
+		return false, nil
+	}
 	if only != "" {
 		names, err := a.resolve(only)
 		if err != nil {

@@ -50,6 +50,8 @@ type Manager struct {
 	cancel          context.CancelFunc
 	bootOnce        sync.Once
 	booted          atomic.Bool
+	databasesMu     sync.RWMutex
+	databases       Databases
 }
 
 // New discovers the apps and assigns their ports; nothing starts before Boot.
@@ -170,7 +172,7 @@ func selectCgroup() res.Backend {
 
 func (m *Manager) add(ctx context.Context, spec *apps.App) {
 	runtimeCtx, cancel := context.WithCancel(ctx)
-	runtime := &appRuntime{ctx: runtimeCtx, cancel: cancel, cfg: m.cfg, spec: spec, allocator: m.ports, backend: m.backend, cgroup: m.cgroup, echo: m.echo, routes: m.routes, host: m.HostConfig, sink: m.sink, restart: m.Restart, rescan: m.rescanApps, markCreated: m.markCreated, requests: make(chan request), events: make(chan processEvent, 32), state: Stopped, processes: map[string]*process{}, failures: map[string]int{}, held: map[string]bool{}, retiring: map[*process]bool{}, cron: map[string]*jobState{}, hooks: map[string]*jobState{}, lifecycle: map[string]*jobState{}, closed: make(chan struct{})}
+	runtime := &appRuntime{ctx: runtimeCtx, cancel: cancel, cfg: m.cfg, spec: spec, allocator: m.ports, backend: m.backend, cgroup: m.cgroup, echo: m.echo, routes: m.routes, host: m.HostConfig, sink: m.sink, restart: m.Restart, rescan: m.rescanApps, markCreated: m.markCreated, databases: m.provisioner, requests: make(chan request), events: make(chan processEvent, 32), state: Stopped, processes: map[string]*process{}, failures: map[string]int{}, held: map[string]bool{}, retiring: map[*process]bool{}, cron: map[string]*jobState{}, hooks: map[string]*jobState{}, lifecycle: map[string]*jobState{}, closed: make(chan struct{})}
 	runtime.lastActivity = m.activities[spec.Name]
 	runtime.maintenance = m.maintenance[spec.Name]
 	m.desiredMu.Lock()

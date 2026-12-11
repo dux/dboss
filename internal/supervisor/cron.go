@@ -236,7 +236,12 @@ func (a *appRuntime) startJob(state *jobState, now time.Time, manual bool) error
 		state.lastError = "skipped: previous run still going"
 		return nil
 	}
-	env := processEnv(a.spec, state.name, 0, a.cfg.Socket, a.cfg.LogDir, a.spec.Config.Env)
+	database, err := a.databaseEnv()
+	if err != nil {
+		state.lastError = "db.pg: " + err.Error()
+		return fmt.Errorf("db.pg: %w", err)
+	}
+	env := processEnv(a.spec, state.name, 0, a.cfg.Socket, a.cfg.LogDir, a.spec.Config.Env, database)
 	if token := a.host().Tokens.Github; state.pull && token != "" {
 		git.AuthEnv(env, token)
 	}
@@ -245,6 +250,7 @@ func (a *appRuntime) startJob(state *jobState, now time.Time, manual bool) error
 		state.lastError = err.Error()
 		return err
 	}
+	allowDatabase(policy, database)
 	cmd, err := newCommand(a.spec.Dir, state.command, env, policy)
 	if err != nil {
 		state.lastError = err.Error()

@@ -100,16 +100,18 @@ type Snapshot struct {
 	WebProcesses []WebProcessSnapshot `json:"web_processes"`
 	Autostart    bool                 `json:"autostart"`
 	Deletable    bool                 `json:"deletable"`
-	WakeButton   bool                 `json:"wake_button,omitempty"`
-	Web          config.Web           `json:"web"`
-	Processes    []ProcessSnapshot    `json:"processes"`
-	Cron         []CronSnapshot       `json:"cron,omitempty"`
-	Hooks        []HookSnapshot       `json:"hooks,omitempty"`
-	LastActivity time.Time            `json:"last_activity,omitempty"`
-	Uptime       string               `json:"uptime,omitempty"`
-	Resources    res.Stats            `json:"resources"`
-	RequestRates RequestRates         `json:"request_rates"`
-	Disk         DiskUsage            `json:"disk"`
+	// Database is the app's db.pg database, empty when it has none.
+	Database     string            `json:"database,omitempty"`
+	WakeButton   bool              `json:"wake_button,omitempty"`
+	Web          config.Web        `json:"web"`
+	Processes    []ProcessSnapshot `json:"processes"`
+	Cron         []CronSnapshot    `json:"cron,omitempty"`
+	Hooks        []HookSnapshot    `json:"hooks,omitempty"`
+	LastActivity time.Time         `json:"last_activity,omitempty"`
+	Uptime       string            `json:"uptime,omitempty"`
+	Resources    res.Stats         `json:"resources"`
+	RequestRates RequestRates      `json:"request_rates"`
+	Disk         DiskUsage         `json:"disk"`
 	// Exceptions is the number of unresolved exception groups the log store holds; ops fills it.
 	Exceptions      int           `json:"exceptions,omitempty"`
 	Error           string        `json:"error,omitempty"`

@@ -77,6 +77,10 @@ type processEvent struct {
 	job      *jobRun
 	err      error
 	exitCode int
+	// seq, database and env carry the db step's answer.
+	seq      uint64
+	database string
+	env      map[string]string
 }
 type process struct {
 	name      string // the instance: "web", or "web.2" when the entry runs several
@@ -120,9 +124,15 @@ type appRuntime struct {
 	sink    notify.Sink
 	restart func(string) error
 	// rescan reloads every app's spec; a start calls it after its branch step moved the checkout.
-	rescan   func() error
-	failures map[string]int
-	ready    map[string]bool
+	rescan func() error
+	// databases is the db.pg provisioner; dbName and dbEnv are the database the last start's db
+	// step set up and its environment. startSeq numbers the starts, so a late answer is dropped.
+	databases func() Databases
+	dbName    string
+	dbEnv     map[string]string
+	startSeq  uint64
+	failures  map[string]int
+	ready     map[string]bool
 	// held are the processes the operator stopped on their own; the restart policy leaves them
 	// down until a process start or the next app start.
 	held map[string]bool
@@ -275,19 +285,27 @@ func (a *appRuntime) start() error {
 	a.held = map[string]bool{}
 	a.retiring = map[*process]bool{}
 	a.state, a.lastError, a.lastErrorProcess = Starting, "", ""
+	a.startSeq++
 	return a.continueStart("")
 }
 
 // continueStart runs the lifecycle steps still due after the step named after ("" before the
 // first), one at a time: jobExited calls back in when a step exits. With none left it spawns.
-// branch is dboss's own step for the app's `branch`; create runs only until it has succeeded
-// once for this app.
+// branch is dboss's own step for the app's `branch`; db is its own step for db.pg, answered by
+// databaseReady; create runs only until it has succeeded once for this app.
 func (a *appRuntime) continueStart(after string) error {
-	steps := []string{"branch", "create", "start"}
+	steps := []string{"branch", "db", "create", "start"}
 	if after != "" {
 		steps = steps[slices.Index(steps, after)+1:]
 	}
 	for _, step := range steps {
+		if step == "db" {
+			if a.spec.Config.DB.PG == "" {
+				continue
+			}
+			a.ensureDatabase()
+			return nil
+		}
 		state := a.lifecycle[step]
 		if state == nil || step == "create" && a.created {
 			continue

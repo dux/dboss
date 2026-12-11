@@ -64,11 +64,16 @@ func (m *Manager) Exec(name string, argv []string, timeout time.Duration) (ExecR
 // run is Exec for a spec already in hand: one command in the app folder with the app
 // environment, combined output, and the process group killed on timeout.
 func (m *Manager) run(spec *apps.App, procType string, line apps.Command, timeout time.Duration) (ExecResult, error) {
-	env := processEnv(spec, procType, 0, m.cfg.Socket, m.cfg.LogDir, spec.Config.Env)
+	database, err := m.databaseEnv(spec)
+	if err != nil {
+		return ExecResult{}, fmt.Errorf("db.pg: %w", err)
+	}
+	env := processEnv(spec, procType, 0, m.cfg.Socket, m.cfg.LogDir, spec.Config.Env, database)
 	policy, err := sandboxPolicy(m.cfg, spec, spec.Config.Sandbox, line, 0)
 	if err != nil {
 		return ExecResult{}, err
 	}
+	allowDatabase(policy, database)
 	command, err := newCommand(spec.Dir, line, env, policy)
 	if err != nil {
 		return ExecResult{}, err

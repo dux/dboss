@@ -56,12 +56,17 @@ func (a *appRuntime) spawn(name string, log *logWriter) (*process, error) {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	defaults := a.spec.Config.Process(proc)
-	env := processEnv(a.spec, proc, port, a.cfg.Socket, a.cfg.LogDir, defaults.Env)
+	database, err := a.databaseEnv()
+	if err != nil {
+		return nil, fmt.Errorf("start %s: db.pg: %w", name, err)
+	}
+	env := processEnv(a.spec, proc, port, a.cfg.Socket, a.cfg.LogDir, defaults.Env, database)
 	env["PROC_INSTANCE"] = strconv.Itoa(index)
 	policy, err := sandboxPolicy(a.cfg, a.spec, defaults.Sandbox, command, port)
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", name, err)
 	}
+	allowDatabase(policy, database)
 	cmd, err := newCommand(a.spec.Dir, command, env, policy)
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", name, err)
@@ -122,8 +127,12 @@ func (a *appRuntime) spawn(name string, log *logWriter) (*process, error) {
 }
 
 func (a *appRuntime) handleEvent(event processEvent) {
-	if event.kind == "branch-rescanned" {
+	switch event.kind {
+	case "branch-rescanned":
 		a.branchRescanned(event.err)
+		return
+	case "database":
+		a.databaseReady(event)
 		return
 	}
 	if event.job != nil {
@@ -275,6 +284,7 @@ func backoff(attempt int) time.Duration {
 
 func (a *appRuntime) snapshot() Snapshot {
 	result := Snapshot{Name: a.spec.Name, State: a.state, Maintenance: a.maintenance, Draining: a.draining, Rolling: a.roll != nil, Dir: a.spec.Dir, Branch: a.spec.Branch, RequiredBranch: a.spec.Config.Branch, BranchURL: a.spec.BranchURL, GitConnected: a.spec.GitConnected, Pages: resolveDir(a.spec.Dir, a.spec.Config.Pages), Hosts: a.spec.Config.Hosts, WebProcesses: WebProcessSnapshots(a.spec.Config.WebProcesses), Autostart: a.spec.Config.Autostart.Starts(), Deletable: a.spec.Config.Deletable && a.cfg.App == nil, WakeButton: a.spec.Config.Autostart == config.AutostartButton, Web: a.spec.Config.Web, Cron: a.cronSnapshot(), Hooks: a.hookSnapshot(), LastActivity: a.lastActivity, Error: a.lastError, LogRetention: a.spec.Config.LogRetention.Value(), StdoutRetention: a.spec.Config.StdoutRetention.Value(), MaxDBSize: int64(a.spec.Config.MaxDBSize), TmpClean: a.spec.Config.TmpClean.Value()}
+	result.Database = a.spec.Config.DB.PG
 	if result.Error != "" {
 		processName := a.lastErrorProcess
 		if processName == "" && len(a.spec.Config.WebProcesses) > 0 {

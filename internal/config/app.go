@@ -294,6 +294,8 @@ type App struct {
 	Hooks        map[string]Hook    `yaml:"hooks" json:"hooks"`
 	// Lifecycle maps a step (create, start, destroy) to the command dboss runs at that point.
 	Lifecycle map[string]LifecycleCommand `yaml:"lifecycle" json:"lifecycle,omitempty"`
+	// DB is the app's own PostgreSQL database, created before the processes start.
+	DB Database `yaml:"db" json:"db"`
 	// Pages is the folder of the app's own dboss pages, relative to the app.
 	Pages     string `yaml:"pages" json:"pages"`
 	Defaults  `yaml:",inline"`
@@ -687,6 +689,7 @@ type appFile struct {
 	Cron      map[string]CronJob          `yaml:"cron"`
 	Hooks     map[string]Hook             `yaml:"hooks"`
 	Lifecycle map[string]LifecycleCommand `yaml:"lifecycle"`
+	DB        Database                    `yaml:"db"`
 	Pages     string                      `yaml:"pages"`
 	Overrides `yaml:",inline"`
 	Processes map[string]ProcessOverrides `yaml:"processes"`
@@ -725,7 +728,7 @@ func buildApp(raw appFile, defaults Defaults, dev bool, name string) (App, error
 	if len(raw.Procfile) == 0 {
 		return App{}, &Error{Key: "procfile", Message: "must contain at least one process", Hint: "e.g. procfile:\n    web: bundle exec puma"}
 	}
-	app := App{Procfile: raw.Procfile, Domain: raw.Domain, Branch: raw.Branch, Server: raw.Server, Deploy: raw.Deploy, Autostart: AutostartOn, Deletable: raw.Deletable, Cron: raw.Cron, Hooks: raw.Hooks, Lifecycle: raw.Lifecycle, Pages: DefaultPages, Defaults: defaults, Processes: raw.Processes}
+	app := App{Procfile: raw.Procfile, Domain: raw.Domain, Branch: raw.Branch, Server: raw.Server, Deploy: raw.Deploy, Autostart: AutostartOn, Deletable: raw.Deletable, Cron: raw.Cron, Hooks: raw.Hooks, Lifecycle: raw.Lifecycle, DB: raw.DB, Pages: DefaultPages, Defaults: defaults, Processes: raw.Processes}
 	if raw.Pages != "" {
 		app.Pages = raw.Pages
 	}
@@ -781,6 +784,9 @@ func buildApp(raw appFile, defaults Defaults, dev bool, name string) (App, error
 		return App{}, err
 	}
 	if err := validateLifecycle(app.Lifecycle); err != nil {
+		return App{}, err
+	}
+	if err := validateDatabase(app.DB); err != nil {
 		return App{}, err
 	}
 	if err := validateBranch(app.Branch); err != nil {

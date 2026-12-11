@@ -13,16 +13,19 @@ import (
 // Backup is one dump recorded in the catalog. A failed entry has no files but keeps the error so
 // the console can show why a run did not land. Manual entries are never pruned.
 type Backup struct {
-	ID         string `json:"id"`
-	Database   string `json:"database"`
-	Time       string `json:"time"`
-	Bytes      int64  `json:"bytes"`
-	SHA256     string `json:"sha256,omitempty"`
-	LocalPath  string `json:"local_path,omitempty"`
-	Status     string `json:"status"`
-	Error      string `json:"error,omitempty"`
-	DurationMS int64  `json:"duration_ms"`
-	Manual     bool   `json:"manual,omitempty"`
+	ID        string `json:"id"`
+	Database  string `json:"database"`
+	Time      string `json:"time"`
+	Bytes     int64  `json:"bytes"`
+	SHA256    string `json:"sha256,omitempty"`
+	LocalPath string `json:"local_path,omitempty"`
+	// Remote is where the dump was uploaded (s3://bucket/key); RemoteError why it was not.
+	Remote      string `json:"remote,omitempty"`
+	RemoteError string `json:"remote_error,omitempty"`
+	Status      string `json:"status"`
+	Error       string `json:"error,omitempty"`
+	DurationMS  int64  `json:"duration_ms"`
+	Manual      bool   `json:"manual,omitempty"`
 }
 
 // catalogKeep bounds the catalog file. Retention prunes far less than this; the cap only stops a

@@ -387,10 +387,23 @@
       events: [crash, restart-loop, health-timeout, wake-failed]
     `,
     postgres: `
+    # dboss-server.yaml
     postgres:
       backups:
-        myapp_production: week   # keep 7 days; month keeps 30
-        reports: month
+        reports: month           # a host database: keep 30 days
+    defaults:
+      backup:
+        s3:
+          endpoint: https://fsn1.your-objectstorage.com
+          bucket: rudex-backups
+          access_key: $S3_ACCESS_KEY
+          secret_key: $S3_SECRET_KEY
+
+    # app dboss.yaml
+    db:
+      pg: shop                   # role and database, created before the app starts
+    backup:
+      rotation: month
     `,
   }
 
@@ -968,6 +981,7 @@
         <ul>
           <li>Each step is a command or a <code>&#123;command, timeout&#125;</code> mapping; the timeout defaults to 3m. It runs in the app folder with the cron and hook environment (no <code>PORT</code>) and logs to the <code>lifecycle-&#60;step&#62;</code> channel.</li>
           <li><code>create</code> runs inside the first start, before <code>start</code>. The app is recorded in <code>dir/state/created.json</code> only when it exits 0, so a failure retries on the next start, and destroy clears the record. An app that already existed runs it once on its next start, so write it to be idempotent.</li>
+          <li>An app with <code>db.pg</code> gets its database before <code>create</code>, so every step already sees <code>DATABASE_URL</code>; see the PostgreSQL topic.</li>
           <li><code>start</code> runs on every start and restart, including a wake by the proxy. The app is <code>starting</code> meanwhile and its processes spawn only after a clean exit. A process restarted after a crash does not rerun it.</li>
           <li>A failed or timed-out <code>create</code> or <code>start</code> leaves the app <code>crashed</code> with the step's output in the error log and sends the <code>crash</code> event. Stopping the app kills a step still running.</li>
           <li><code>destroy</code> runs after <code>dboss destroy</code> has stopped and detached the app, before its folder is removed. It is cleanup: a failure is logged and sends <code>hook-failed</code>, and the destroy still completes.</li>
@@ -1189,23 +1203,28 @@
     {#if state.topic === 'postgres'}
       <section>
         <h2>PostgreSQL</h2>
-        <p>dboss inspects the host's server read-only and dumps the databases you select on a daily run, as zips of a plain-SQL dump under <code>pg_backup/&lt;database&gt;/</code> next to the apps. The PostgreSQL tab appears only when a server is reachable.</p>
+        <p>Each app can ask for a database of its own with <code>db.pg</code>: dboss creates the role and the database on the host's server before the app starts and hands every command the connection. The daily run dumps those databases and the ones you select, as zips of a plain-SQL dump under <code>pg_backup/&lt;database&gt;/</code> next to the apps, and uploads them to an S3 bucket when one is set. The PostgreSQL tab appears only when a server is reachable.</p>
         <h3>What it helps with</h3>
         <ul>
-          <li>Backups without a cron script: pick databases in the console, set their rotation, done.</li>
+          <li>A database per app without a setup script: name it, start the app, use <code>DATABASE_URL</code>.</li>
+          <li>Backups without a cron script: every app database is dumped daily, host databases by picking them in the console.</li>
+          <li>Copies off the box: each dump goes to an S3-compatible bucket (AWS, Hetzner, MinIO, R2) with an upload-only key.</li>
           <li>Bounded storage: one daily run, scheduled dumps kept for a week or a month, a manual backup kept until you remove it.</li>
           <li>Downloading, deleting or dropping a database from the console, and seeing sizes and connections at a glance.</li>
         </ul>
         <h3>Config keys</h3>
-        <div fez:keep="keys-postgres"><db-config-keys paths="postgres.dsn,postgres.backups" /></div>
+        <div fez:keep="keys-postgres"><db-config-keys paths="postgres.dsn,postgres.backups,db.pg,backup.enabled,backup.rotation,backup.s3.endpoint,backup.s3.region,backup.s3.bucket,backup.s3.prefix,backup.s3.access_key,backup.s3.secret_key" /></div>
         <h3>Example</h3>
         <db-preview-yaml :text="state.examples.postgres" />
         <h3>Details</h3>
         <ul>
-          <li>Connection: <code>postgres.dsn</code>, else the unix socket (<code>/var/run/postgresql</code>, then <code>/tmp</code>), else <code>127.0.0.1:5432</code>, with the libpq <code>PG*</code> environment merged in.</li>
-          <li>Scheduled dumps run once a day at 04:00 local time. <code>backups</code> maps each selected database to its rotation: <code>week</code> keeps 7 days, <code>month</code> keeps 30. A manual backup from the tab is never rotated away.</li>
-          <li>Each dump is a zip of a plain-SQL dump under <code>pg_backup/&lt;database&gt;/BACKUP_&lt;timestamp&gt;.zip</code>. The inspector itself writes nothing.</li>
-          <li><b>Download</b> serves that zip as it is. dboss has no SQL runner, upload or restore; load a dump with <code>psql</code> on the box.</li>
+          <li>Connection: <code>postgres.dsn</code>, else the unix socket (<code>/var/run/postgresql</code>, then <code>/tmp</code>), else <code>127.0.0.1:5432</code>, with the libpq <code>PG*</code> environment merged in. It needs a superuser or a role with <code>CREATEROLE CREATEDB</code> for <code>db.pg</code>.</li>
+          <li><code>db.pg</code> runs on every start, after the branch step and before <code>create</code>: it creates what is missing, logs in once as the role and fails the start with the reason when it cannot. Every command of the app gets <code>DATABASE_URL</code>, <code>PGHOST</code>, <code>PGPORT</code>, <code>PGDATABASE</code>, <code>PGUSER</code> and <code>PGPASSWORD</code>, over <code>.env</code> and <code>env</code>.</li>
+          <li>The password is generated once and kept in <code>dir/state/pg-roles.json</code>. A server reached through a Unix socket is handed to the app as <code>127.0.0.1</code>, so the stock <code>pg_hba.conf</code> accepts the password login.</li>
+          <li>dboss marks the role and the database <code>dboss:&lt;app&gt;</code>. Another app's name fails the start; a role dboss did not create is refused until <code>COMMENT ON ROLE &lt;name&gt; IS 'dboss:&lt;app&gt;'</code> hands it over; a database the role already owns is adopted.</li>
+          <li>Scheduled dumps run once a day at 04:00 local time: every app database whose <code>backup</code> is on, with the app's rotation, and every database in <code>postgres.backups</code>, with its own. <code>week</code> keeps 7 days on the box, <code>month</code> 30. A manual backup from the tab is never rotated away.</li>
+          <li><code>backup</code> is set under <code>defaults:</code> and overridden key by key in an app, down to one key of <code>s3</code>; <code>backup: false</code> turns it off. Uploads land at <code>&lt;prefix&gt;/&lt;week|month|manual&gt;/&lt;hostname&gt;/&lt;database&gt;/BACKUP_&lt;timestamp&gt;.zip</code>; dboss never deletes from the bucket, so expire old copies with one lifecycle rule per folder. A failed upload keeps the dump and posts <code>backup-failed</code>.</li>
+          <li><b>Download</b> serves the stored zip as it is. dboss has no restore; load a dump with <code>psql</code> on the box.</li>
           <li><code>postgres</code> is a host key but applies without a daemon restart. The console writes the selection to the server-only <code>dboss-server.local.yaml</code>.</li>
           <li>The box needs <code>pg_dump</code> on the service user's <code>PATH</code>, and a role that can read every selected database.</li>
         </ul>

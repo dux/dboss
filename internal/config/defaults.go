@@ -59,6 +59,8 @@ type Web struct {
 	Alerts    Alerts            `yaml:"alerts" json:"alerts"`
 	Events    Events            `yaml:"events" json:"events"`
 	RateLimit RateLimit         `yaml:"rate_limit" json:"rate_limit"`
+	// Backup is how the app's db.pg database is dumped and where the dumps are uploaded.
+	Backup Backup `yaml:"backup" json:"backup"`
 	// Auth puts an AuthCog sign-in in front of the app: exact addresses, *@domain patterns and a
 	// bare * for any account; an empty list leaves the app open.
 	Auth List `yaml:"auth" json:"auth"`

@@ -175,6 +175,8 @@ func Build(cfg config.Config, echo *supervisor.Echo, opts Options) (*Daemon, err
 	sizes := diskusage.New(manager, cfg.LogDir)
 	docker := containers.New(manager)
 	postgres := pg.New(cfg, notifier)
+	postgres.SetApps(pgApps{manager})
+	manager.SetDatabases(postgres)
 	service := ops.New(manager, logs, postgres, channels, sizes, notifier)
 	service.SetEvents(eventService)
 	service.SetContainers(docker)

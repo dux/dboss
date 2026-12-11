@@ -34,6 +34,7 @@ var blocks = []Block{
 	{ID: "cron", Title: "Cron", Summary: "Scheduled one-shot commands.", Scope: ScopeApp},
 	{ID: "hooks", Title: "Hooks", Summary: "One-shot commands triggered over HTTP.", Scope: ScopeApp},
 	{ID: "lifecycle", Title: "Lifecycle", Summary: "Commands run when the app is created, started and destroyed.", Scope: ScopeApp},
+	{ID: "db", Title: "Database", Summary: "The app's own PostgreSQL database, created on the host server before the app starts.", Scope: ScopeApp},
 	{ID: "runtime", Title: "Runtime", Summary: "How a process is checked, restarted, limited and logged.", Scope: ScopeBoth},
 	{ID: "sandbox", Title: "Sandbox", Summary: "What an app's commands may read, write, listen on and connect to (Linux).", Scope: ScopeBoth},
 	{ID: "web", Title: "Web", Summary: "Proxy behaviour in front of the app.", Scope: ScopeBoth},
@@ -41,6 +42,7 @@ var blocks = []Block{
 	{ID: "vibe", Title: "Vibe", Summary: "The AI harness docked onto every page of a web process with vibe.", Scope: ScopeBoth},
 	{ID: "alerts", Title: "Alerts", Summary: "Request log checks that post error-rate and slow events.", Scope: ScopeBoth},
 	{ID: "events", Title: "Events", Summary: "Analytics events from log/*.json.log: retention, saved views and funnels.", Scope: ScopeBoth},
+	{ID: "backup", Title: "Backups", Summary: "Daily dumps of the app's database: rotation and the S3 bucket they are uploaded to.", Scope: ScopeBoth},
 }
 
 func blockScope(id string) Scope {

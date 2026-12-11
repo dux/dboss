@@ -47,6 +47,7 @@ type WebOverrides struct {
 	Alerts           *AlertsOverrides    `yaml:"alerts,omitempty" json:"alerts,omitempty"`
 	Events           *EventsOverrides    `yaml:"events,omitempty" json:"events,omitempty"`
 	RateLimit        *RateLimitOverrides `yaml:"rate_limit,omitempty" json:"rate_limit,omitempty"`
+	Backup           *BackupOverrides    `yaml:"backup,omitempty" json:"backup,omitempty"`
 	Auth             List                `yaml:"auth,omitempty" json:"auth,omitempty"`
 	SessionTTL       *Duration           `yaml:"session_ttl,omitempty" json:"session_ttl,omitempty"`
 	AuthCog          *AuthCogPath        `yaml:"authcog,omitempty" json:"authcog,omitempty"`

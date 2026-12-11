@@ -49,7 +49,7 @@ All of it is in the one binary: no sidecars, no agents, no extra database, no YA
 * **Scheduled jobs** - per-app cron that runs even while the app is stopped.
 * **Access control** - basic auth, a shared password page, IP allowlists or SSO sign-in in front of any app, no app code changes.
 * **Web console** - live state, start/stop, log search, config editing with history, and an audit row for every action.
-* **PostgreSQL** - inspection, scheduled backups, rotation and download.
+* **PostgreSQL** - a database and login role per app, created before it starts, plus inspection, scheduled backups with rotation, S3 upload and download.
 * **PubSub** - realtime channels over WebSocket or SSE.
 * **Vibe** - an AI panel docked on the app's pages: a chat that edits it, its diffs, Restart, Reset, Commit and Push, and MCP for any agent.
 * **HTTP API** - every CLI action as `POST /api/<action>` with a bearer token, a guide at `GET /api` and an OpenAPI export.
@@ -849,6 +849,7 @@ Each step runs in the app folder with the cron and hook environment (no `PORT`) 
 * `start` runs on every start and restart, including a wake by the proxy. The app stays `starting` meanwhile and its processes spawn only after a clean exit. A process restarted after a crash does not rerun it.
 * A failed or timed-out `create` or `start` leaves the app `crashed` with the step's output in the error log and sends the `crash` event. Stopping the app kills a step still running.
 * `destroy` runs after `dboss destroy` has stopped and detached the app, before its folder is removed. It is cleanup: a failure is logged and sends `hook-failed`, and the destroy still completes.
+* An app with `db.pg` gets its database between its `branch` step and `create`, so `create`, `start` and `destroy` already see `DATABASE_URL` (see [A database per app](#a-database-per-app)).
 
 ## GitHub PR previews
 
@@ -1033,13 +1034,13 @@ notify:
   headers: {}
 ```
 
-`crash` is an app entering the crashed state, `restart-loop` a process failing again after a restart, `health-timeout` the readiness check giving up or the web process failing its liveness checks, `wake-failed` a request that could not start a stopped app, `hook-failed` a deploy hook that exited non-zero, `cron-failed` a cron job that exited non-zero, timed out or could not start, `deploy` a `restart: true` hook that succeeded and rolled the app, `config-changed` a config write that changed a host key and needs a restart, `backup-failed` a PostgreSQL dump that failed, `error-rate` an app answering with too many 5xx, `slow` an app whose p95 latency crossed its limit (both from the app's `alerts:` block, checked once a minute over the last 5 minutes once there are 20 requests, default `error_rate: 10` percent and `slow_p95` off), `oom` a process the kernel OOM killer stopped at its `memory_max` (cgroup backend only), and `disk-low` a filesystem holding the config or the runtime folder filled past `disk_alert` percent (default 90, `0` off, checked once a minute). Sends are queued and best-effort, so a slow or dead endpoint never blocks the supervisor, and one event for one app is posted at most once every 5 minutes. The delivered/failed/dropped counts are exported as `dboss_notifications_total`. `url: ""` (the default) disables notifications.
+`crash` is an app entering the crashed state, `restart-loop` a process failing again after a restart, `health-timeout` the readiness check giving up or the web process failing its liveness checks, `wake-failed` a request that could not start a stopped app, `hook-failed` a deploy hook that exited non-zero, `cron-failed` a cron job that exited non-zero, timed out or could not start, `deploy` a `restart: true` hook that succeeded and rolled the app, `config-changed` a config write that changed a host key and needs a restart, `backup-failed` a PostgreSQL dump, or its S3 upload, that failed, `error-rate` an app answering with too many 5xx, `slow` an app whose p95 latency crossed its limit (both from the app's `alerts:` block, checked once a minute over the last 5 minutes once there are 20 requests, default `error_rate: 10` percent and `slow_p95` off), `oom` a process the kernel OOM killer stopped at its `memory_max` (cgroup backend only), and `disk-low` a filesystem holding the config or the runtime folder filled past `disk_alert` percent (default 90, `0` off, checked once a minute). Sends are queued and best-effort, so a slow or dead endpoint never blocks the supervisor, and one event for one app is posted at most once every 5 minutes. The delivered/failed/dropped counts are exported as `dboss_notifications_total`. `url: ""` (the default) disables notifications.
 
-## PostgreSQL inspection and backups
+## PostgreSQL
 
-When a PostgreSQL server is reachable, the console gains a **PostgreSQL** tab and the daemon can back up selected databases on a daily run.
+When a PostgreSQL server is reachable, the console gains a **PostgreSQL** tab, apps can ask for a database of their own, and the daemon backs databases up on a daily run.
 
-Configuration is one host-level block. The only backup setting is the per-database rotation window:
+The server is one host-level block:
 
 ```yaml
 postgres:
@@ -1053,13 +1054,62 @@ postgres:
 
 The connection resolves in order: `postgres.dsn` when set, then a unix socket (`/var/run/postgresql`, then `/tmp` for Postgres.app), then `127.0.0.1:5432`, with the libpq `PG*` environment merged in. A daemon started with `sudo` runs as `root`, whose matching Postgres role does not exist, so detection impersonates the invoking `SUDO_USER`; set `postgres.dsn` explicitly when the service user has no matching role. The tab shows the server version, uptime, connection count, cache hit ratio, WAL LSN, replication state, live activity including the longest query and lock waits, and every database with its size, owner and last backup.
 
-Backups are per-database logical dumps (`pg_dump --format=plain`) zipped as `pg_backup/<database>/BACKUP_<timestamp>.zip` next to the apps. One run happens each day at 04:00 local time; scheduled dumps older than the database's rotation window (7 days for `week`, 30 for `month`) are pruned from disk and the catalog, while a manual **Back up now** is kept. The catalog lives at `dir/state/pg-backups.json`.
+### A database per app
 
-Every recorded dump has **Download**, which serves the stored zip as it is.
+```yaml
+# app dboss.yaml
+db:
+  pg: shop                      # lowercase letters, digits and _
+```
 
-The console writes the selection to `dboss-server.local.yaml` (the host override is created from the base when missing) and hot-reloads the daemon, so no restart is needed. A plain edit on disk applies on the next config save or `dboss rescan`. The per-database panel also has **Drop database**, which needs the database name typed as confirmation.
+On every start, after the `branch` step and before `create`, dboss makes sure the server has a login role and a database named `shop`, owned by that role, then logs in once as the role and disconnects. The app's processes, cron jobs, hooks, lifecycle steps and `dboss exec` all get `DATABASE_URL`, `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD`; they win over `.env` and `env`.
 
-dboss has no SQL runner, upload or restore: load a dump with `psql` on the box (`unzip -p BACKUP_<timestamp>.zip | psql <database>`).
+* The password is generated once, kept in `dir/state/pg-roles.json` and sent to the server only as a SCRAM hash, so it never appears in a statement the server may log.
+* A server dboss reaches through a Unix socket is handed to the app as `127.0.0.1` on the same port, so the password login works with the stock `pg_hba.conf` (which only lets a socket login in as the OS user of the same name).
+* dboss marks the role and the database with the comment `dboss:<app>`. A name another app holds fails the start (`db.pg shop: role shop belongs to app other`). A role dboss did not create is refused until you hand it over with `COMMENT ON ROLE shop IS 'dboss:shop'`, and dboss then resets its password; a database it did not create is adopted when the role of the same name owns it.
+* When the role's password differs from the one this box keeps, as after moving the app from another box on a shared server, dboss resets it.
+* A missing server, a refused login or any other failure crashes the start with the reason, before `create` runs.
+* `postgres.dsn` needs a superuser or a role with `CREATEROLE CREATEDB`; a new database is closed to every other role (`REVOKE CONNECT ... FROM PUBLIC`).
+* Changing `db.pg` on a running app restarts it instead of rolling it, so the new database is set up first.
+
+### Backups
+
+Backups are per-database logical dumps (`pg_dump --format=plain`) zipped as `pg_backup/<database>/BACKUP_<timestamp>.zip` next to the apps. One run happens each day at 04:00 local time and dumps every app's `db.pg` database whose `backup` is on, plus every database in `postgres.backups`. Scheduled dumps older than the database's rotation window (7 days for `week`, 30 for `month`) are pruned from disk and the catalog, while a manual **Back up now** is kept. The catalog lives at `dir/state/pg-backups.json`.
+
+How an app's database is backed up is the `backup` block. Like every app key it sits under `defaults:` for every app and is overridden key by key in an app file, down to a single key of `s3`:
+
+```yaml
+# dboss-server.yaml
+defaults:
+  backup:
+    rotation: week
+    s3:
+      endpoint: https://fsn1.your-objectstorage.com
+      region: fsn1
+      bucket: rudex-backups
+      prefix: rudex
+      access_key: $S3_ACCESS_KEY
+      secret_key: $S3_SECRET_KEY
+
+# app dboss.yaml
+backup:
+  rotation: month               # the rest is inherited
+
+# a preview template
+backup: false
+```
+
+* With a bucket set, every dump is uploaded once it lands on the box, as `<prefix>/<week|month|manual>/<hostname>/<database>/BACKUP_<timestamp>.zip`, with a path-style request signed with AWS Signature Version 4 (AWS, Hetzner Object Storage, MinIO and R2 take it). A bucket needs `endpoint`, `access_key` and `secret_key`; an empty `region` signs for `us-east-1`.
+* dboss only ever uploads, so a key that may only write objects is enough, and a box that is taken over cannot delete its own history. Expire old copies with one bucket lifecycle rule per rotation folder (`week/` after 8 days, `month/` after 31).
+* A failed upload keeps the dump on the box, is recorded on the dump and posts `backup-failed`. One upload is one request, so a dump over 5 GB cannot be uploaded to S3.
+* Databases in `postgres.backups` take their rotation from that list and the bucket from the host's `defaults.backup`, which also receives a manual dump of a database no app claims.
+* Keep `secret_key` out of the repository: `$NAME` from the daemon environment, `dboss-server.local.yaml`, or the app's `dboss.local.yaml` for an app's own bucket. It never leaves the daemon as JSON.
+
+Every recorded dump has **Download**, which serves the stored zip as it is. Where it was uploaded, or why the upload failed, is on the dump's record (`remote`, `remote_error` in `dboss pg backups --json`).
+
+The console writes the `postgres.backups` selection to `dboss-server.local.yaml` (the host override is created from the base when missing) and hot-reloads the daemon, so no restart is needed. A plain edit on disk applies on the next config save or `dboss rescan`. The selection in the tab lists those host databases; an app's own database is backed up through its `backup` block. The per-database panel also has **Drop database**, which needs the database name typed as confirmation.
+
+dboss has no restore: load a dump with `psql` on the box (`unzip -p BACKUP_<timestamp>.zip | psql <database>`).
 
 On the box this feature needs `pg_dump` on the service user's `PATH`, and a role that can read every selected database (`pg_read_all_data` or ownership). The CLI mirrors the tab:
 
@@ -1126,7 +1176,7 @@ The keys of the block allow more, one path or port at a time:
 * `deny` hides a path even inside an allowed folder, and wins over every allow: a denied file cannot be opened, a denied folder is empty and closed.
 * `sockets` names the Unix sockets the app may reach, or the folders holding them; every other socket under `/run` is hidden, the database's included.
 * `bind` adds TCP ports to listen on besides `PORT`. A sandboxed process holds no capability on the host, so a port below 1024 needs `sysctl -w net.ipv4.ip_unprivileged_port_start=<port>` (kept in `/etc/sysctl.d`); the process refuses to start until then and `dboss doctor` names the port.
-* `connect` lists the TCP ports the app may dial, on any host. UDP is not filtered, so DNS keeps working.
+* `connect` lists the TCP ports the app may dial, on any host. UDP is not filtered, so DNS keeps working. An app with `db.pg` may always dial its database's port.
 
 Like every process key it can be set under `defaults:` for every app, at the top level of an app file and under `processes.<name>`.
 A list replaces the inherited one, `sandbox: true` turns it on with nothing extra, writing the block turns it on unless it says `enabled: false`, and `sandbox: false` turns it off for an app or a process.

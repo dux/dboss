@@ -399,6 +399,27 @@ defaults:
   # How long a sign-in lasts: an app's auth gate and, set here, the management console.
   session_ttl: 7d
 
+  # Backups of each app's own database (db.pg, part 2). The daily run at 04:00 local time dumps
+  # it with the postgres dumps (a zip of a plain-SQL pg_dump under pg_backup/<database>/), keeps
+  # it on the box for the rotation window, then uploads the zip to the S3 bucket when one is set.
+  # Set it here for every app; an app overrides it key by key, down to one key of s3, so an app
+  # can name its own bucket and inherit the endpoint and keys. The databases in
+  # postgres.backups use this host value. A failed dump or upload posts backup-failed.
+  # Object keys are <prefix>/<week|month|manual>/<hostname>/<database>/BACKUP_<time>.zip. dboss
+  # only ever uploads, so an upload-only key is enough; expire old copies with one bucket
+  # lifecycle rule per rotation folder (week/ after 8 days, month/ after 31).
+  # `backup: false` turns it off.
+  backup:
+    enabled: true           # false, or `backup: false`, leaves db.pg out of the daily dump
+    rotation: week          # week keeps 7 days on the box, month 30
+    s3:
+      endpoint: ""          # e.g. https://fsn1.your-objectstorage.com (path-style requests)
+      region: ""            # signing region; empty is us-east-1. e.g. fsn1
+      bucket: ""            # empty uploads nothing; set needs endpoint and both keys
+      prefix: ""            # e.g. rudex
+      access_key: ""        # e.g. $S3_ACCESS_KEY
+      secret_key: ""        # e.g. $S3_SECRET_KEY; keep it in dboss-server.local.yaml
+
 # --- Notifications -----------------------------------------------------------
 # Post runtime events to one operator webhook. Best-effort: a slow endpoint never blocks the
 # supervisor, and one event for one app is posted at most once every 5 minutes.
@@ -743,6 +764,22 @@ lifecycle: {}
 #   create: bin/setup-db
 #   start: {command: bundle exec rake db:migrate, timeout: 10m}
 #   destroy: bin/drop-db
+
+# The app's own PostgreSQL database. On every start, after the branch step and before create,
+# dboss makes sure the host server (postgres.dsn) has a login role and a database named db.pg,
+# owned by that role, then connects as the role and disconnects again. A missing PostgreSQL, a
+# name another app already holds, or a refused login crashes the start with the reason. The
+# password is generated once and kept in dir/state/pg-roles.json. Every command of the app -
+# processes, cron, hooks, lifecycle steps and `dboss exec` - gets DATABASE_URL, PGHOST, PGPORT,
+# PGDATABASE, PGUSER and PGPASSWORD, over the host's own values and .env. A server reached
+# through a Unix socket is handed to the app as 127.0.0.1, so the password login works with the
+# stock pg_hba.conf, and a sandboxed app may connect to its port. dboss marks the role and the
+# database with the comment dboss:<app>. A role it did not create is refused until you hand it
+# over with COMMENT ON ROLE <name> IS 'dboss:<app>' (dboss then resets its password); a database
+# it did not create is adopted when that role owns it. The database joins the daily backup (see
+# backup). Changing db.pg on a running app restarts it instead of rolling.
+db:
+  pg: ""                    # e.g. myapp
 
 # --- Sign-in: AuthCog in front of the app ---------------------------------------------------
 # With auth set, a visitor without a session is sent to AuthCog (authcog_realm) and comes back to

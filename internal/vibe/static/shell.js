@@ -14,7 +14,7 @@
       return {}
     }
   }
-  const state = { width: 420, open: true, ...load() }
+  const state = { width: 470, open: true, ...load() }
   let wide = false
 
   const host = document.createElement('div')

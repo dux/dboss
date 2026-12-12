@@ -12,7 +12,7 @@ body.vibe {
   overflow: hidden;
 }
 
-.fez-vibe-app {
+.vibe-app-fez {
   height: 100%;
 }
 
@@ -126,8 +126,8 @@ body.vibe {
 
 .vibe-panel,
 .vibe-keep,
-.fez-vibe-chat,
-.fez-vibe-changes,
+.vibe-chat-fez,
+.vibe-changes-fez,
 .vibe-chat,
 .vibe-changes {
   display: flex;
@@ -602,7 +602,7 @@ body.vibe {
 
 /* --- Dialogs ----------------------------------------------------------------------- */
 
-.fez-vibe-dialogs {
+.vibe-dialogs-fez {
   width: min(560px, calc(100vw - 32px));
   max-width: none;
   max-height: calc(100dvh - 32px);
@@ -613,27 +613,27 @@ body.vibe {
   background: transparent;
 }
 
-.fez-vibe-dialogs::backdrop {
+.vibe-dialogs-fez::backdrop {
   background: rgb(24 36 51 / 32%);
 }
 
-.fez-vibe-dialogs .modal {
+.vibe-dialogs-fez .modal {
   width: 100%;
 }
 
-.fez-vibe-dialogs .vibe-handover {
+.vibe-dialogs-fez .vibe-handover {
   width: 100%;
 }
 
-.fez-vibe-dialogs:has(.vibe-handover) {
+.vibe-dialogs-fez:has(.vibe-handover) {
   width: min(720px, calc(100vw - 32px));
 }
 
-.fez-vibe-dialogs .modal-body p {
+.vibe-dialogs-fez .modal-body p {
   margin: 0;
 }
 
-.fez-vibe-dialogs .modal-foot {
+.vibe-dialogs-fez .modal-foot {
   align-items: center;
 }
 

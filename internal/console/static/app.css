@@ -310,7 +310,7 @@ body:has(.held-bar) .help-nav {
   margin-bottom: 14px;
 }
 
-.fez-tpl-app .ui-tabs {
+.tpl-app-fez .ui-tabs {
   margin: 24px 0 20px;
 }
 
@@ -2265,7 +2265,7 @@ textarea.sql-editor {
   line-height: 20px;
 }
 
-.drawer .fez-db-config-keys {
+.drawer .db-config-keys-fez {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -2544,7 +2544,7 @@ textarea.sql-editor {
   font-size: var(--text-size-small);
 }
 
-.help-body .fez-db-preview-yaml,
+.help-body .db-preview-yaml-fez,
 .help-body pre {
   width: 100%;
   max-width: none;
@@ -2562,20 +2562,20 @@ textarea.sql-editor {
   line-height: 1.6;
 }
 
-.fez-db-preview-yaml .code-key {
+.db-preview-yaml-fez .code-key {
   color: var(--primary);
 }
 
-.fez-db-preview-yaml .code-string {
+.db-preview-yaml-fez .code-string {
   color: var(--code-string);
 }
 
-.fez-db-preview-yaml .code-literal,
-.fez-db-preview-yaml .code-var {
+.db-preview-yaml-fez .code-literal,
+.db-preview-yaml-fez .code-var {
   color: var(--code-literal);
 }
 
-.fez-db-preview-yaml .code-comment {
+.db-preview-yaml-fez .code-comment {
   color: var(--muted);
   font-style: italic;
 }

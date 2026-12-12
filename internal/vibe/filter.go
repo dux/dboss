@@ -20,7 +20,6 @@ const (
 	panelCSP = "default-src 'self'; base-uri 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'self'; img-src 'self' data:; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'"
 	// maxShellPage bounds the HTML page read whole to dock the shell; a larger one passes untouched.
 	maxShellPage = 8 << 20
-	shellTag     = `<script src="` + config.VibePath + `/assets/shell.js" defer></script>`
 )
 
 // route reports whether p is under the harness path and returns the rest after it.
@@ -72,7 +71,12 @@ func (s *Service) Filter(w http.ResponseWriter, r *http.Request, app supervisor.
 	case rest == "panel":
 		s.servePanel(w, r)
 	case strings.HasPrefix(rest, "assets/"):
-		s.serveAsset(w, r, strings.TrimPrefix(rest, "assets/"))
+		// Any stamp answers with the current files, so a tab left open across a deploy still loads.
+		if stamp, name, ok := strings.Cut(strings.TrimPrefix(rest, "assets/"), "/"); ok && stamp != "" {
+			s.serveAsset(w, r, name)
+		} else {
+			http.NotFound(w, r)
+		}
 	case strings.HasPrefix(rest, "api/"):
 		s.serveAPI(w, r, app, web, strings.TrimPrefix(rest, "api/"))
 	default:
@@ -109,7 +113,7 @@ func (s *Service) Inject(r *http.Request, app supervisor.Snapshot, response *htt
 		return
 	}
 	_ = response.Body.Close()
-	docked, ok := withShell(page)
+	docked, ok := withShell(page, s.shellTag)
 	if !ok {
 		response.Body = io.NopCloser(bytes.NewReader(page))
 		return
@@ -140,7 +144,7 @@ func document(r *http.Request) bool {
 
 // withShell puts the shell's script tag before </head>, else right after <body ...>. A page with
 // neither is a fragment and reports false.
-func withShell(page []byte) ([]byte, bool) {
+func withShell(page, tag []byte) ([]byte, bool) {
 	lower := asciiLower(page)
 	at := bytes.Index(lower, []byte("</head>"))
 	if at < 0 {
@@ -153,7 +157,7 @@ func withShell(page []byte) ([]byte, bool) {
 	if at < 0 {
 		return nil, false
 	}
-	return slices.Concat(page[:at], []byte(shellTag), page[at:]), true
+	return slices.Concat(page[:at], tag, page[at:]), true
 }
 
 // asciiLower lowercases only A-Z, so every index into the result is an index into page.
@@ -169,18 +173,13 @@ func asciiLower(page []byte) []byte {
 }
 
 // servePanel answers the shell's panel, which only the app's own pages may frame.
-func (s *Service) servePanel(w http.ResponseWriter, r *http.Request) {
-	data, err := fs.ReadFile(s.assets, "panel.html")
-	if err != nil {
-		http.Error(w, "harness panel missing", http.StatusInternalServerError)
-		return
-	}
+func (s *Service) servePanel(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", panelCSP)
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Referrer-Policy", "same-origin")
-	_, _ = w.Write(data)
+	_, _ = w.Write(s.panel)
 }
 
 // serveAsset answers the harness's own files, and the console's fez runtime and stylesheet under
@@ -204,6 +203,7 @@ func (s *Service) serveAsset(w http.ResponseWriter, r *http.Request, name string
 		contentType = "text/plain; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "no-cache")
+	// private keeps a gated app's assets out of a shared edge cache.
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	_, _ = w.Write(data)
 }

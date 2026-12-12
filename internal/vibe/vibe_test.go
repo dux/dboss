@@ -147,8 +147,16 @@ func TestFilterServesTheHarnessBehindTheAppGates(t *testing.T) {
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") || recorder.Header().Get("X-Frame-Options") != "SAMEORIGIN" || !strings.Contains(recorder.Body.String(), "<vibe-app>") {
 		t.Fatalf("panel = %d %v", recorder.Code, recorder.Header())
 	}
-	if recorder, _ := serve(service, app, httptest.NewRequest(http.MethodGet, "http://shop.test"+config.VibePath+"/assets/shell.js", nil)); recorder.Code != http.StatusOK {
-		t.Fatalf("shell.js = %d", recorder.Code)
+	// Assets live under a content stamp and are cached for good; the panel and the shell tag name it.
+	base := strings.TrimSuffix(strings.TrimPrefix(string(service.shellTag), `<script src="`), `shell.js" defer></script>`)
+	if !strings.HasPrefix(base, config.VibePath+"/assets/") || base == config.VibePath+"/assets/" || !strings.Contains(recorder.Body.String(), `src="`+base+`vibe.js"`) {
+		t.Fatalf("stamped base %q missing from the panel", base)
+	}
+	if recorder, _ := serve(service, app, httptest.NewRequest(http.MethodGet, "http://shop.test"+base+"shell.js", nil)); recorder.Code != http.StatusOK || !strings.Contains(recorder.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("shell.js = %d %v", recorder.Code, recorder.Header())
+	}
+	if recorder, _ := serve(service, app, httptest.NewRequest(http.MethodGet, "http://shop.test"+config.VibePath+"/assets/shell.js", nil)); recorder.Code != http.StatusNotFound {
+		t.Fatalf("unstamped shell.js = %d", recorder.Code)
 	}
 
 	// A page navigation asks the app for an uncompressed answer; a fetch keeps its encoding.
@@ -196,6 +204,7 @@ func TestInjectDocksTheShellOntoPages(t *testing.T) {
 		return string(data)
 	}
 
+	shellTag := string(service.shellTag)
 	page := respond("shop.test", "document", http.StatusOK, "text/html; charset=utf-8", "", "<html><HEAD><title>x</title></HEAD><body>hi</body></html>")
 	body := read(page)
 	if body != "<html><HEAD><title>x</title>"+shellTag+"</HEAD><body>hi</body></html>" || page.Header.Get("Content-Length") != fmt.Sprint(len(body)) || page.ContentLength != int64(len(body)) {

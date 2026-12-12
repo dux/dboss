@@ -36,7 +36,13 @@ func TestVibeHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 	page.Body = string(plain)
-	expectBody(t, page, "Corner Bakery", `<script src="/_dboss_/vibe/assets/shell.js" defer></script></head>`)
+	expectBody(t, page, "Corner Bakery", `shell.js" defer></script></head>`)
+	// The shell tag names the stamped asset folder the panel shares.
+	head, _, _ := strings.Cut(page.Body, `shell.js" defer></script></head>`)
+	assets := head[strings.LastIndex(head, `src="`)+len(`src="`):]
+	if !strings.HasPrefix(assets, "/_dboss_/vibe/assets/") || assets == "/_dboss_/vibe/assets/" {
+		t.Fatalf("shell assets = %q", assets)
+	}
 	if fetched := (call{host: "vibe.lvh.me", path: "/", header: signed}).do(t); strings.Contains(fetched.Body, "shell.js") {
 		t.Fatal("a fetch got the shell")
 	}
@@ -48,8 +54,9 @@ func TestVibeHarness(t *testing.T) {
 	if panel.Header.Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Fatalf("panel headers = %v", panel.Header)
 	}
-	expectStatus(t, call{host: "vibe.lvh.me", path: "/_dboss_/vibe/assets/shell.js", header: signed}.do(t), http.StatusOK)
-	expectStatus(t, call{host: "vibe.lvh.me", path: "/_dboss_/vibe/assets/console/fez.min.js", header: signed}.do(t), http.StatusOK)
+	expectBody(t, panel, `src="`+assets+`vibe.js"`)
+	expectStatus(t, call{host: "vibe.lvh.me", path: assets + "shell.js", header: signed}.do(t), http.StatusOK)
+	expectStatus(t, call{host: "vibe.lvh.me", path: assets + "console/fez.min.js", header: signed}.do(t), http.StatusOK)
 
 	state := call{host: "vibe.lvh.me", path: "/_dboss_/vibe/api/state", header: signed}.do(t)
 	expectStatus(t, state, http.StatusOK)

@@ -5,12 +5,14 @@
 package vibe
 
 import (
+	"bytes"
 	"context"
 	"io/fs"
 	"net/http"
 	"path/filepath"
 	"sync"
 
+	"dboss/internal/config"
 	"dboss/internal/logstore"
 	"dboss/internal/ops"
 	"dboss/internal/secret"
@@ -36,6 +38,9 @@ type Service struct {
 	runtimeDir string
 	assets     fs.FS
 	console    fs.FS
+	// panel and shellTag name the assets under assetStamp, so a new build is never served stale.
+	panel    []byte
+	shellTag []byte
 	// guesses throttles MCP token checks per client IP.
 	guesses *throttle.Throttle
 	client  *http.Client
@@ -55,11 +60,23 @@ func New(service Ops, stateDir, runtimeDir string, console fs.FS) (*Service, err
 	if err != nil {
 		return nil, err
 	}
+	assets := staticFS()
+	stamp, err := assetStamp(assets, console)
+	if err != nil {
+		return nil, err
+	}
+	panel, err := fs.ReadFile(assets, "panel.html")
+	if err != nil {
+		return nil, err
+	}
+	base := []byte(config.VibePath + "/assets/" + stamp + "/")
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
 		ops: service, secrets: secrets, stateDir: stateDir, runtimeDir: runtimeDir,
-		assets: staticFS(), console: console, guesses: throttle.New(), client: &http.Client{},
-		ctx: ctx, cancel: cancel, harnesses: map[string]*harness{},
+		assets: assets, console: console, guesses: throttle.New(), client: &http.Client{},
+		panel:    bytes.ReplaceAll(panel, []byte(config.VibePath+"/assets/"), base),
+		shellTag: []byte(`<script src="` + string(base) + `shell.js" defer></script>`),
+		ctx:      ctx, cancel: cancel, harnesses: map[string]*harness{},
 	}, nil
 }
 

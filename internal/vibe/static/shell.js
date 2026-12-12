@@ -5,8 +5,9 @@
 (() => {
   if (window.top !== window || document.getElementById('dboss-vibe')) return
 
-  const KEY = 'dboss-vibe'
+  const KEY = 'dboss-vibe-panel'
   const MIN = 320
+  const DEFAULT_WIDTH = 470
   const load = () => {
     try {
       return JSON.parse(localStorage.getItem(KEY)) || {}
@@ -14,7 +15,8 @@
       return {}
     }
   }
-  const state = { width: 470, open: true, ...load() }
+  // width is stored only once the user drags the edge, so a new default reaches everyone else.
+  const state = { open: true, ...load() }
   let wide = false
 
   const host = document.createElement('div')
@@ -39,7 +41,7 @@
   const frame = root.querySelector('iframe')
   const tab = root.querySelector('.tab')
 
-  const width = () => Math.max(MIN, Math.min(state.width, window.innerWidth - 160))
+  const width = () => Math.max(MIN, Math.min(state.width || DEFAULT_WIDTH, window.innerWidth - 160))
 
   // Fixed elements ignore the page margin, so the ones that reach under the panel (a top bar, a
   // toast corner) are moved out by hand, and put back when it closes.

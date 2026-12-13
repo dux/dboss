@@ -1,4 +1,13 @@
 <script>
+  // An IPv4 address standing on its own in a log line, not a version like Chrome/120.0.0.0.
+  const IPV4 = /(?<![\w./])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/g
+  const URL_IN_TEXT = /https?:\/\/[^\s\x22\x27<>]+/
+
+  const ipv4 = (value) => value.split('.').every((octet) => Number(octet) <= 255)
+
+  // shellQuote wraps a value in single quotes for a copied curl line.
+  const shellQuote = (value) => "'" + String(value).split("'").join("'\\''") + "'"
+
   class {
     PROPS = {
       app: { type: String, default: '' },
@@ -154,7 +163,7 @@
         if (this.state.status) params.set('status', this.state.status)
         if (append && this.state.before) params.set('before', this.state.before)
         const data = await Dboss.api(`/ui/log/search?${params}`)
-        const rows = (data.rows || []).map((row) => this.decorate(row))
+        const rows = data.rows || []
         if (append) {
           this.state.rows = [...this.state.rows, ...rows]
         } else {
@@ -171,11 +180,8 @@
       }
     }
 
-    decorate(row) {
-      row.timeLabel = Human.stamp(row.time)
-      row.statusClass = row.status ? `s${Math.floor(row.status / 100)}` : ''
-      row.levelLower = (row.level || '').toLowerCase()
-      return row
+    statusClass(row) {
+      return row.status ? `s${Math.floor(row.status / 100)}` : ''
     }
 
     loadOlder() {
@@ -250,6 +256,61 @@
 
     detail(row) {
       return JSON.stringify(row, null, 2)
+    }
+
+    // actions reads the row's values for the smart panel above its JSON: the request's page or the
+    // first URL in a log line, the request's IP or the IPv4 addresses a log line names, and for a
+    // request the same-visitor filter and a curl line that repeats it.
+    actions(row) {
+      const out = []
+      const message = typeof row.message === 'string' ? row.message : ''
+      const page = this.pageUrl(row)
+      const url = page || message.match(URL_IN_TEXT)?.[0]
+      if (url) out.push({ label: 'Open', title: url, run: 'open', value: url })
+      const ips = new Set()
+      if (row.ip) ips.add(row.ip)
+      for (const match of message.matchAll(IPV4)) if (ipv4(match[0])) ips.add(match[0])
+      for (const ip of [...ips].slice(0, 3)) out.push({ label: ips.size > 1 ? `IP Info ${ip}` : 'IP Info', title: `Look up ${ip} on ip-api.com`, run: 'ip', value: ip })
+      if (this.state.kind === 'request' && row.ip && this.state.query !== row.ip) out.push({ label: 'Same IP', title: `Show only requests from ${row.ip}`, run: 'filter', value: row.ip })
+      if (page) out.push({ label: 'Copy as curl', title: 'Copy a curl command that repeats this request', run: 'curl', value: this.curl(row, page) })
+      return out
+    }
+
+    // pageUrl is the request's address on the app proxy, not on the console's own listener.
+    pageUrl(row) {
+      if (!row.host || !row.path) return ''
+      const scheme = this.globalState.appScheme || 'https'
+      const port = this.globalState.appPort
+      return `${scheme}://${row.host}${port ? `:${port}` : ''}${row.path}`
+    }
+
+    curl(row, url) {
+      const parts = ['curl']
+      if (row.method && row.method !== 'GET') parts.push('-X', row.method)
+      parts.push(shellQuote(url))
+      if (row.user_agent) parts.push('-H', shellQuote(`User-Agent: ${row.user_agent}`))
+      return parts.join(' ')
+    }
+
+    act(index, actionIndex) {
+      const row = this.state.rows[index]
+      const action = row && this.actions(row)[actionIndex]
+      if (!action) return
+      if (action.run === 'open') {
+        window.open(action.value, '_blank', 'noopener')
+      } else if (action.run === 'ip') {
+        window.open(`https://ip-api.com/#${encodeURIComponent(action.value)}`, '_blank', 'noopener')
+      } else if (action.run === 'filter') {
+        this.state.query = action.value
+        if (this.state.queryNode) this.state.queryNode.value = action.value
+        this.state.expandedKey = ''
+        this.load()
+      } else if (action.run === 'curl') {
+        navigator.clipboard?.writeText(action.value).then(
+          () => Toast.show('curl command copied'),
+          () => Toast.show('Clipboard unavailable', true),
+        )
+      }
     }
 
     highlight(text) {
@@ -411,17 +472,17 @@
         {#each state.rows as row, index}
           <tr class="log-row" class:log-row-open={state.expandedKey === rowKey(row)} onclick="fez.expand({index})">
             {#if state.kind === 'request'}
-              <td class="log-time">{row.timeLabel}</td>
+              <td class="log-time" title={Human.stamp(row.time)}>{Human.when(row.time)}</td>
               <td class="log-method">{row.method}</td>
-              <td><span class="log-status" data-status={row.statusClass}>{row.status}</span></td>
+              <td><span class="log-status" data-status={statusClass(row)}>{row.status}</span></td>
               <td class="log-path">{row.path}</td>
               <td class="num">{row.duration_ms}</td>
               <td class="num">{row.bytes_out}</td>
-              <td class="log-ip">{row.country}</td>
+              <td class="log-ip" title={row.country ? Human.country(row.country) : ''}>{row.country}</td>
               <td class="log-ip">{row.ip}</td>
             {:else}
-              <td class="log-time">{row.timeLabel}</td>
-              <td><span class="log-level" data-level={row.levelLower}>{row.level || '-'}</span></td>
+              <td class="log-time" title={Human.stamp(row.time)}>{Human.when(row.time)}</td>
+              <td><span class="log-level" data-level={(row.level || '').toLowerCase()}>{row.level || '-'}</span></td>
               <td class="log-process">{row.process}</td>
               <td class="log-message">{@html highlight(row.message)}</td>
             {/if}
@@ -431,6 +492,11 @@
               <td colspan="8">
                 <div class="log-detail-head">
                   <strong>{row.process || row.method || 'row'}</strong>
+                  <div class="log-smart">
+                    {#each actions(row) as action, actionIndex}
+                      <button class="btn btn-sm" type="button" title={action.title} onclick="fez.act({index},{actionIndex})">{action.label}</button>
+                    {/each}
+                  </div>
                   <button class="btn btn-sm" type="button" onclick="fez.copyRow({index})">Copy</button>
                 </div>
                 <pre class="log-detail">{detail(row)}</pre>

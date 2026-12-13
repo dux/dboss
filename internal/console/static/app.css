@@ -3134,6 +3134,14 @@ select.log-control { max-width: 220px; }
   margin-bottom: 6px;
 }
 
+.log-smart {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
 .log-detail {
   max-height: 40vh;
   margin: 0;

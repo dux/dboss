@@ -56,6 +56,16 @@ window.Human = {
     return `${Math.floor(months / 12)}y ago`
   },
 
+  // when is the short time a log row shows: the clock time today, the age before that. The full
+  // stamp belongs in its title.
+  when(value) {
+    if (!value) return '-'
+    const date = new Date(value)
+    if (isNaN(date.getTime())) return '-'
+    if (date.toDateString() === new Date().toDateString()) return date.toLocaleTimeString()
+    return this.ago(value)
+  },
+
   stamp(value) {
     if (!value) return '-'
     const date = new Date(value)

@@ -450,20 +450,20 @@
       <thead>
         {#if state.kind === 'request'}
           <tr>
-            <th>Time</th>
-            <th>Method</th>
-            <th>Status</th>
+            <th class="col-time">Time</th>
+            <th class="col-method">Method</th>
+            <th class="col-status">Status</th>
             <th>Path</th>
-            <th class="num">ms</th>
-            <th class="num">Bytes</th>
-            <th>Geo</th>
-            <th>IP</th>
+            <th class="num col-ms">ms</th>
+            <th class="num col-bytes">Bytes</th>
+            <th class="col-geo">Geo</th>
+            <th class="col-ip">IP</th>
           </tr>
         {:else}
           <tr>
-            <th>Time</th>
-            <th>Level</th>
-            <th>Process</th>
+            <th class="col-time">Time</th>
+            <th class="col-level">Level</th>
+            <th class="col-process">Process</th>
             <th>Message</th>
           </tr>
         {/if}
@@ -474,16 +474,16 @@
             {#if state.kind === 'request'}
               <td class="log-time" title={Human.stamp(row.time)}>{Human.when(row.time)}</td>
               <td class="log-method">{row.method}</td>
-              <td><span class="log-status" data-status={statusClass(row)}>{row.status}</span></td>
+              <td class="log-fit"><span class="log-status" data-status={statusClass(row)}>{row.status}</span></td>
               <td class="log-path">{row.path}</td>
               <td class="num">{row.duration_ms}</td>
               <td class="num">{row.bytes_out}</td>
               <td class="log-ip" title={row.country ? Human.country(row.country) : ''}>{row.country}</td>
-              <td class="log-ip">{row.ip}</td>
+              <td class="log-ip" title={row.ip}>{row.ip}</td>
             {:else}
               <td class="log-time" title={Human.stamp(row.time)}>{Human.when(row.time)}</td>
-              <td><span class="log-level" data-level={(row.level || '').toLowerCase()}>{row.level || '-'}</span></td>
-              <td class="log-process">{row.process}</td>
+              <td class="log-fit"><span class="log-level" data-level={(row.level || '').toLowerCase()}>{row.level || '-'}</span></td>
+              <td class="log-process" title={row.process}>{row.process}</td>
               <td class="log-message">{@html highlight(row.message)}</td>
             {/if}
           </tr>

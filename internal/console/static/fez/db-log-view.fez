@@ -180,6 +180,12 @@
       }
     }
 
+    // columns is the table's column count; a wider colspan adds empty columns to the fixed layout,
+    // which take the width from the message.
+    columns() {
+      return this.state.kind === 'request' ? 8 : 4
+    }
+
     statusClass(row) {
       return row.status ? `s${Math.floor(row.status / 100)}` : ''
     }
@@ -489,7 +495,7 @@
           </tr>
           {#if state.expandedKey === rowKey(row)}
             <tr class="log-detail-row">
-              <td colspan="8">
+              <td colspan={columns()}>
                 <div class="log-detail-head">
                   <strong>{row.process || row.method || 'row'}</strong>
                   <div class="log-smart">
@@ -505,7 +511,7 @@
           {/if}
         {:else}
           <tr>
-            <td colspan="8" class="text-muted log-empty">{state.loaded ? 'No matching rows' : 'Loading...'}</td>
+            <td colspan={columns()} class="text-muted log-empty">{state.loaded ? 'No matching rows' : 'Loading...'}</td>
           </tr>
         {/each}
       </tbody>

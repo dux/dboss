@@ -117,16 +117,17 @@
       return `in ${Math.round(seconds / 86400)}d`
     }
 
-    diskLabel() {
+    // diskLabel is one part of the footprint: app_bytes (the app folder) or log_bytes (its log store).
+    diskLabel(key) {
       const disk = this.props.app.disk
       if (!Human.hasTime(disk?.measured_at)) return '-'
-      return Human.bytes(disk.total_bytes)
+      return Human.bytes(disk[key])
     }
 
     diskTitle() {
       const disk = this.props.app.disk
       if (!Human.hasTime(disk?.measured_at)) return 'Not measured yet - click to measure now'
-      return `app ${Human.bytes(disk.app_bytes)} + logs ${Human.bytes(disk.log_bytes)}, measured ${this.clock(disk.measured_at)} - click to re-measure`
+      return `total ${Human.bytes(disk.total_bytes)}, measured ${this.clock(disk.measured_at)} - click to re-measure`
     }
 
     // The value is measured once a day, so an operator who just cleaned up asks for a fresh walk
@@ -271,7 +272,8 @@
   <div class="app-stats">
     uptime: <b>{props.app.uptime || '-'}</b> &sdot;
     memory: <b>{Human.bytes(props.app.resources?.memory_bytes)}</b> &sdot;
-    disk: <b class="stat-action" title={diskTitle()} onclick="fez.measureDisk()">{diskLabel()}</b> &sdot;
+    disk app: <b class="stat-action" title={diskTitle()} onclick="fez.measureDisk()">{diskLabel('app_bytes')}</b> &sdot;
+    disk log: <b class="stat-action" title={diskTitle()} onclick="fez.measureDisk()">{diskLabel('log_bytes')}</b> &sdot;
     last activity: <b>{Human.hasTime(props.app.last_activity) ? Human.ago(props.app.last_activity) : 'No traffic'}</b> &sdot;
     requests / hour: <b>{Human.number(props.app.request_rates?.last_hour)}</b>
   </div>

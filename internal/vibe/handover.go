@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"dboss/internal/git"
+	"dboss/internal/secret"
 	"dboss/internal/supervisor"
 )
 
@@ -44,6 +46,7 @@ func (s *Service) handover(base string, app supervisor.Snapshot, web supervisor.
 	if readme != "" {
 		fmt.Fprintf(&b, "README:\n%s\n", indent(readme))
 	}
+	b.WriteString(access(web))
 	fmt.Fprintf(&b, `
 Connect this MCP server; it is how you read and change the app:
 
@@ -63,6 +66,35 @@ Rules:
 
 Task: `, endpoint, mcpName(app.Name, web.Name), endpoint)
 	return b.String(), nil
+}
+
+// access tells the agent the web process's password and basic_auth credentials, for opening the
+// site with its own browser or curl; MCP and http_get pass the gates without them. A bcrypt hash
+// is no use to it, so that one only says to ask the owner.
+func access(web supervisor.WebProcessSnapshot) string {
+	if web.Password == "" && len(web.BasicAuth) == 0 {
+		return ""
+	}
+	reveal := func(value string) string {
+		if secret.Hashed(value) {
+			return "(stored as a hash; ask the owner)"
+		}
+		return value
+	}
+	var b strings.Builder
+	b.WriteString("\nAccess: the site is gated. MCP and http_get pass on their own; you need this only to open it yourself.\n")
+	if web.Password != "" {
+		fmt.Fprintf(&b, "* Password page: %s\n", reveal(web.Password))
+	}
+	users := make([]string, 0, len(web.BasicAuth))
+	for user := range web.BasicAuth {
+		users = append(users, user)
+	}
+	slices.Sort(users)
+	for _, user := range users {
+		fmt.Fprintf(&b, "* Basic auth: user %s, password %s\n", user, reveal(web.BasicAuth[user]))
+	}
+	return b.String()
 }
 
 // mcpName is the server name the handover suggests to a client: the app, plus the process when it

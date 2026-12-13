@@ -22,6 +22,8 @@ import (
 	"dboss/internal/logstore"
 	"dboss/internal/ops"
 	"dboss/internal/supervisor"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type fakeOps struct {
@@ -530,5 +532,37 @@ func TestComponentsPassBooleansToBooleanAttributes(t *testing.T) {
 		for _, match := range pattern.FindAllString(string(data), -1) {
 			t.Errorf("%s: %s renders disabled=\"\" when false; pass a boolean", name, match)
 		}
+	}
+}
+
+func TestHandoverNamesTheGateCredentials(t *testing.T) {
+	service, _, dir := newTestService(t)
+	app := testSnapshot(dir)
+	web := app.WebProcesses[0]
+	prompt := func(web supervisor.WebProcessSnapshot) string {
+		t.Helper()
+		got, err := service.handover("https://shop.test", app, web)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := prompt(web); strings.Contains(got, "Access:") {
+		t.Fatalf("an open site got an access section:\n%s", got)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web.Password = "bookclub"
+	web.BasicAuth = map[string]string{"ann": "plain", "bob": string(hash)}
+	got := prompt(web)
+	for _, want := range []string{"* Password page: bookclub\n", "* Basic auth: user ann, password plain\n", "* Basic auth: user bob, password (stored as a hash; ask the owner)\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt misses %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, string(hash)) {
+		t.Fatal("the prompt leaked a bcrypt hash")
 	}
 }

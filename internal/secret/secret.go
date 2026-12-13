@@ -99,6 +99,12 @@ func (s *Store) save() error {
 	return fsutil.WriteJSON(s.path, s.data, 0o600)
 }
 
+// Hashed reports whether a configured password is a bcrypt hash rather than the password itself.
+func Hashed(value string) bool {
+	_, err := bcrypt.Cost([]byte(value))
+	return err == nil
+}
+
 // Generate returns a 64-character URL-safe secret from 48 random bytes.
 func Generate() (string, error) {
 	var raw [48]byte
@@ -112,7 +118,7 @@ func Generate() (string, error) {
 // and goes through bcrypt's compare; anything else is a plain password, compared in constant time
 // over sha256 digests so its length does not leak.
 func Matches(want, got string) bool {
-	if _, err := bcrypt.Cost([]byte(want)); err == nil {
+	if Hashed(want) {
 		return bcrypt.CompareHashAndPassword([]byte(want), []byte(got)) == nil
 	}
 	gotSum, wantSum := sha256.Sum256([]byte(got)), sha256.Sum256([]byte(want))

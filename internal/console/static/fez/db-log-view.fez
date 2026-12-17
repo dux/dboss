@@ -119,6 +119,15 @@
       return this.state.channel === 'request' || this.state.channel.startsWith('request:')
     }
 
+    // A "file:" channel is a real on-disk log file, so the interactive viewer can tail it live.
+    isFile() {
+      return this.state.channel.startsWith('file:')
+    }
+
+    interactiveUrl() {
+      return `#/logviewer?app=${encodeURIComponent(this.state.app)}&file=${encodeURIComponent(this.state.channel.slice(5))}`
+    }
+
     pickService(appIndex, channelIndex) {
       const group = this.state.tree[appIndex]
       const channel = group?.channels?.[channelIndex]
@@ -444,6 +453,12 @@
         <svg class="icon"><use href="#i-download"></use></svg>
         Export
       </a>
+      {#if isFile()}
+        <a class="btn btn-sm" href={interactiveUrl()} target="_blank" rel="noreferrer" title="Open the live interactive viewer">
+          <svg class="icon"><use href="#i-external"></use></svg>
+          Interactive
+        </a>
+      {/if}
     </div>
   </div>
 

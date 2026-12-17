@@ -59,6 +59,28 @@ func TestExceptionPageIsLinked(t *testing.T) {
 	}
 }
 
+// The Logs tab's Interactive button opens a log file in the full-page interactive viewer
+// (#/logviewer), fetched on demand as tpl-logviewer.fez. A rename on either side breaks the link.
+func TestLogViewerPageIsLinked(t *testing.T) {
+	view, err := assets.ReadFile("static/fez/db-log-view.fez")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(view), "#/logviewer?") {
+		t.Error("db-log-view.fez must link to #/logviewer")
+	}
+	if _, err := assets.ReadFile("static/fez/tpl-logviewer.fez"); err != nil {
+		t.Fatalf("tpl-logviewer.fez is not embedded: %v", err)
+	}
+	shell, err := assets.ReadFile("static/fez/db-shell.fez")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(shell), "logviewer: 'overview'") {
+		t.Error("db-shell.fez must map logviewer to a parent nav route")
+	}
+}
+
 // The app page (#/app, reached from the app cards, not the nav) renders one shared component per
 // tab. They are preloaded from index.html, so a tab whose component is not loaded there renders
 // as an unknown tag.

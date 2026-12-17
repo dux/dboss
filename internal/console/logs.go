@@ -2,8 +2,12 @@ package console
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -175,6 +179,93 @@ func (h *Handler) logSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kind": "log", "rows": entries, "updated_at": time.Now().UTC()})
+}
+
+// logFileChunk is the default byte window the interactive log viewer reads; logFileMaxChunk
+// bounds one request so a single poll cannot hold the box hostage.
+const (
+	logFileChunk    = 64 * 1024
+	logFileMaxChunk = 512 * 1024
+)
+
+// logFile answers the interactive log viewer with one byte window of an app log file. The file is
+// the path relative to the app's ./log folder (the same value a "file:" channel carries), so the
+// viewer tails it with offset polls. Without an offset it returns the tail; os.OpenRoot keeps the
+// read inside the log folder, so a path that escapes it or follows a symlink out is refused.
+func (h *Handler) logFile(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	app := strings.TrimSpace(query.Get("app"))
+	file := strings.TrimSpace(query.Get("file"))
+	if app == "" || file == "" {
+		writeError(w, http.StatusBadRequest, "app and file are required")
+		return
+	}
+	dir, err := h.service.AppDir(app)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	root, err := os.OpenRoot(filepath.Join(dir, "log"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "log folder is not available")
+		return
+	}
+	defer root.Close()
+	handle, err := root.Open(file)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "log file not found")
+		return
+	}
+	defer handle.Close()
+	info, err := handle.Stat()
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if info.IsDir() {
+		writeError(w, http.StatusBadRequest, "not a file")
+		return
+	}
+	size := info.Size()
+	limit := int64(intParam(query.Get("limit")))
+	if limit <= 0 || limit > logFileMaxChunk {
+		limit = logFileChunk
+	}
+	var offset int64
+	if query.Get("offset") == "" {
+		offset = size - limit
+		if offset < 0 {
+			offset = 0
+		}
+	} else {
+		offset = int64(intParam(query.Get("offset")))
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > size {
+		offset = size
+	}
+	end := offset + limit
+	if end > size {
+		end = size
+	}
+	buf := make([]byte, end-offset)
+	if n, err := handle.ReadAt(buf, offset); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	} else if int64(n) < end-offset {
+		buf = buf[:n]
+		end = offset + int64(n)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name":  file,
+		"size":  size,
+		"start": offset,
+		"end":   end,
+		"data":  string(buf),
+		"eof":   end >= size,
+	})
 }
 
 func channelParam(r *http.Request) string {

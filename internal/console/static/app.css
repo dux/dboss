@@ -154,6 +154,30 @@ body:has(.held-bar) .help-nav {
   top: 40px;
 }
 
+/* A chromeless route (the interactive log viewer) is its own full-window tool: the navbar and
+   tabs are hidden and the page body stretches to the viewport. */
+body.chromeless .navbar,
+body.chromeless .navbar-tabs {
+  display: none;
+}
+
+body.chromeless .page-body {
+  padding: 0;
+}
+
+body.chromeless #route-outlet {
+  width: 100%;
+  padding: 0;
+}
+
+body.chromeless .logview-page {
+  height: 100vh;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .navbar {
   background: var(--card);
   border-bottom: 1px solid var(--border);
@@ -3509,4 +3533,203 @@ select.log-control { max-width: 220px; }
   .markdown {
     padding: 16px;
   }
+}
+
+/* --- Interactive log viewer -------------------------------------------------- */
+
+.logview-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 196px);
+  min-height: 480px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.logview-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.logview-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.logview-back { flex: none; }
+
+.logview-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: var(--text-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logview-size {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.logview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.logview-actions .btn.active {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.logview-filter {
+  position: relative;
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  min-width: 180px;
+}
+
+.logview-filter .icon {
+  position: absolute;
+  left: 8px;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.logview-filter input {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px 0 30px;
+}
+
+.logview-mode {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.logview-mode-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  color: var(--muted);
+  background: var(--card);
+  font-size: var(--text-size-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.logview-mode-btn + .logview-mode-btn { border-left: 1px solid var(--border); }
+
+.logview-mode-btn.active {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.logview-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--card);
+}
+
+.logview-lines {
+  padding: 4px 0;
+  font-family: var(--mono);
+  font-size: var(--text-size-small);
+  line-height: 1.45;
+}
+
+.logview-row {
+  position: relative;
+  padding: 1px 12px 1px 8px;
+  border-left: 3px solid transparent;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: pointer;
+}
+
+/* A divider marks the top of a new entry; an indented continuation line keeps running under the
+   entry it belongs to, so no divider is drawn above it. */
+.logview-row:not(.logview-cont) {
+  border-top: 1px solid var(--border-soft);
+}
+
+.logview-row:hover { background: var(--primary-soft); }
+
+.logview-row-bp {
+  padding-right: 56px;
+  border-left-color: var(--warning);
+  background: rgb(245 159 0 / 12%);
+}
+
+.logview-copy {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  background: var(--card);
+  font-size: var(--text-size-small);
+  cursor: pointer;
+}
+
+.logview-copy:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.logview-copy .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.logview-row mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  color: inherit;
+  background: #fff3bf;
+}
+
+.logview-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--text-size-small);
+}
+
+.logview-footer .text-muted:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }

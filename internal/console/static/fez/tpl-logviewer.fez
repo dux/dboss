@@ -1,0 +1,582 @@
+<script>
+  // The initial tail window and the cap on buffered lines. The buffer is bounded so a busy log
+  // cannot grow the page without limit; the oldest lines drop first.
+  const TAIL = 256 * 1024
+  const MAX_LINES = 50000
+
+  // A line that carries a SQL statement: detected here so the viewer can pretty-print it and,
+  // when the logger also appended a [..] bind array, fold the $1..$n values back into the text.
+  const SQL_START = /\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|WITH)\b/i
+
+  // Clause keywords that open a new line, longest first so "LEFT OUTER JOIN" wins over "JOIN".
+  const SQL_CLAUSES = ['INNER JOIN', 'LEFT OUTER JOIN', 'RIGHT OUTER JOIN', 'FULL OUTER JOIN',
+    'LEFT JOIN', 'RIGHT JOIN', 'FULL JOIN', 'CROSS JOIN', 'GROUP BY', 'ORDER BY', 'UNION ALL',
+    'INSERT INTO', 'DELETE FROM', 'SELECT', 'FROM', 'WHERE', 'HAVING', 'LIMIT', 'OFFSET',
+    'RETURNING', 'VALUES', 'UNION', 'JOIN', 'ON', 'AND', 'OR', 'SET', 'WITH']
+
+  class {
+    init() {
+      this.state.app = Dboss.readQs('app')
+      this.state.file = Dboss.readQs('file')
+      this.state.size = 0
+      this.state.paused = false
+      this.state.follow = true
+      this.state.fullscreen = false
+      this.state.filter = ''
+      this.state.mode = 'and'
+      this.state.selectStart = -1
+      this.state.selectEnd = -1
+      this.state.loaded = false
+      this.state.busy = false
+      this.state.error = ''
+      this.state.filterTimer = 0
+      this.state.shown = 0
+      this.state.totalLines = 0
+      // The line buffer is imperative: fez never re-renders it, so appends are cheap.
+      this.lines = []
+      this.offsets = []
+      this.pending = ''
+      this.nextLineOffset = 0
+      this.endOffset = 0
+      this.lastRendered = -1
+      this.shown = 0
+    }
+
+    onMount() {
+      this.on(document, 'fullscreenchange', () => {
+        this.state.fullscreen = Boolean(document.fullscreenElement)
+      })
+      this.on(this.state.linesNode, 'click', (event) => {
+        const copy = event.target.closest('.logview-copy')
+        if (copy) {
+          this.copyAt(Number(copy.dataset.offset))
+          return
+        }
+        const row = event.target.closest('.logview-row')
+        if (row) this.toggleSelect(Number(row.dataset.offset))
+      })
+      this.loadTail()
+      this.setInterval(() => this.tick(), 1000)
+    }
+
+    onDestroy() {
+      clearTimeout(this.state.filterTimer)
+    }
+
+    async loadTail() {
+      if (!this.state.app || !this.state.file) return
+      this.state.busy = true
+      try {
+        const params = new URLSearchParams({ app: this.state.app, file: this.state.file, limit: String(TAIL) })
+        const data = await Dboss.api(`/ui/log/file?${params}`)
+        this.apply(data)
+        this.state.loaded = true
+        this.state.error = ''
+      } catch (error) {
+        this.state.error = error.message
+      } finally {
+        this.state.busy = false
+      }
+    }
+
+    async tick() {
+      if (this.state.paused || this.state.busy || !this.state.app || !this.state.file) return
+      this.state.busy = true
+      try {
+        const params = new URLSearchParams({ app: this.state.app, file: this.state.file, offset: String(this.endOffset) })
+        const data = await Dboss.api(`/ui/log/file?${params}`)
+        if (data.size < this.endOffset) {
+          // Rotated or truncated: start over from the tail.
+          this.reset()
+          await this.loadTail()
+          return
+        }
+        this.apply(data)
+      } catch (error) {
+        this.state.error = error.message
+      } finally {
+        this.state.busy = false
+      }
+    }
+
+    // apply folds one byte window into the buffer, anchoring the line offsets at the window's
+    // start on a fresh or cleared buffer and refusing a gap in the follow stream.
+    apply(data) {
+      this.state.size = data.size
+      if (data.end <= data.start) return
+      if (this.lines.length === 0) {
+        this.nextLineOffset = data.start
+        this.endOffset = data.start
+      } else if (data.start !== this.endOffset) {
+        this.reset()
+        this.nextLineOffset = data.start
+        this.endOffset = data.start
+      }
+      this.append(data.data, data.end)
+    }
+
+    append(text, end) {
+      const base = this.nextLineOffset
+      this.deriveLines(this.pending + text, base)
+      this.endOffset = end
+      this.cap()
+      this.renderNew()
+    }
+
+    // deriveLines splits complete lines out of the uncommitted text (the trailing partial line
+    // plus the new bytes), assigning each its absolute byte offset in the file.
+    deriveLines(text, base) {
+      const parts = text.split('\n')
+      this.pending = parts.pop()
+      let offset = base
+      for (const part of parts) {
+        this.lines.push(part)
+        this.offsets.push(offset)
+        offset += part.length + 1
+      }
+      this.nextLineOffset = offset
+    }
+
+    cap() {
+      if (this.lines.length <= MAX_LINES) return
+      const drop = this.lines.length - MAX_LINES
+      this.lines = this.lines.slice(drop)
+      this.offsets = this.offsets.slice(drop)
+      this.renderAll()
+    }
+
+    reset() {
+      this.lines = []
+      this.offsets = []
+      this.pending = ''
+      this.nextLineOffset = 0
+      this.endOffset = 0
+      this.lastRendered = -1
+      this.shown = 0
+      this.state.selectStart = -1
+      this.state.selectEnd = -1
+      if (this.state.linesNode) this.state.linesNode.innerHTML = ''
+      this.refreshStatus()
+    }
+
+    clear() {
+      this.reset()
+      // Re-anchor at the current end so live data keeps flowing into the empty view.
+      this.endOffset = this.state.size
+      this.nextLineOffset = this.state.size
+      this.refreshStatus()
+    }
+
+    // renderAll rebuilds every visible row; renderNew appends only lines after the last one
+    // already in the DOM, so the live tail never re-renders the whole list.
+    renderAll() {
+      const node = this.state.linesNode
+      if (!node) return
+      const terms = this.terms()
+      const html = []
+      for (let i = 0; i < this.lines.length; i += 1) {
+        const text = this.formatLine(this.lines[i])
+        if (this.matches(text, terms)) html.push(this.rowHtml(text, this.offsets[i], terms))
+      }
+      node.innerHTML = html.join('')
+      this.lastRendered = this.offsets.length ? this.offsets[this.offsets.length - 1] : -1
+      this.shown = html.length
+      if (this.state.follow) this.scrollToEnd()
+      this.refreshStatus()
+    }
+
+    renderNew() {
+      const node = this.state.linesNode
+      if (!node) return
+      const terms = this.terms()
+      const html = []
+      for (let i = 0; i < this.lines.length; i += 1) {
+        const offset = this.offsets[i]
+        if (offset <= this.lastRendered) continue
+        this.lastRendered = offset
+        const text = this.formatLine(this.lines[i])
+        if (this.matches(text, terms)) html.push(this.rowHtml(text, offset, terms))
+      }
+      if (html.length) {
+        node.insertAdjacentHTML('beforeend', html.join(''))
+        this.shown += html.length
+        if (this.state.follow) this.scrollToEnd()
+        this.refreshStatus()
+      }
+    }
+
+    rowHtml(text, offset, terms) {
+      const mark = this.isSelected(offset) ? ' logview-row-bp' : ''
+      const cont = /^\s/.test(text) ? ' logview-cont' : ''
+      const copy = this.isBlockStart(offset) ? this.copyButtonHtml(offset) : ''
+      return `<div class="logview-row${mark}${cont}" data-offset="${offset}">${copy}${this.highlight(text, terms)}</div>`
+    }
+
+    refreshStatus() {
+      this.state.shown = this.shown
+      this.state.totalLines = this.lines.length
+    }
+
+    terms() {
+      return (this.state.filter || '').trim().split(/\s+/).filter(Boolean)
+    }
+
+    matches(text, terms) {
+      if (!terms.length) return true
+      const lower = String(text).toLowerCase()
+      const op = this.state.mode === 'or' ? 'some' : 'every'
+      return terms[op]((term) => lower.includes(term.toLowerCase()))
+    }
+
+    highlight(text, terms) {
+      const escaped = this.escapeHtml(text == null ? '' : String(text))
+      if (!terms.length) return escaped
+      const pattern = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+      return escaped.replace(new RegExp(`(${pattern})`, 'gi'), '<mark>$1</mark>')
+    }
+
+    escapeHtml(text) {
+      return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+    }
+
+    scrollToEnd() {
+      const node = this.state.scrollNode
+      if (node) node.scrollTop = node.scrollHeight
+    }
+
+    togglePause() {
+      this.state.paused = !this.state.paused
+      if (!this.state.paused) this.tick()
+    }
+
+    toggleFollow() {
+      this.state.follow = !this.state.follow
+      if (this.state.follow) this.scrollToEnd()
+    }
+
+    toggleFullscreen() {
+      if (document.fullscreenElement) document.exitFullscreen()
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen()
+    }
+
+    setMode(mode) {
+      if (this.state.mode === mode) return
+      this.state.mode = mode
+      this.renderAll()
+    }
+
+    queueFilter() {
+      clearTimeout(this.state.filterTimer)
+      this.state.filterTimer = this.setTimeout(() => {
+        this.state.filter = (this.state.filterNode ? this.state.filterNode.value : '').trim()
+        this.renderAll()
+      }, 200)
+    }
+
+    // blockRange is the run of source lines one click selects: the first line at column zero and
+    // every indented line that follows it, so a multi-line log entry selects as one unit.
+    blockRange(index) {
+      let start = index
+      while (start > 0 && /^\s/.test(this.lines[start])) start--
+      let end = start
+      while (end < this.lines.length - 1 && /^\s/.test(this.lines[end + 1])) end++
+      return { start, end }
+    }
+
+    isSelected(offset) {
+      return this.state.selectStart >= 0 && offset >= this.state.selectStart && offset <= this.state.selectEnd
+    }
+
+    isBlockStart(offset) {
+      return this.state.selectStart >= 0 && offset === this.state.selectStart
+    }
+
+    toggleSelect(offset) {
+      const index = this.offsets.indexOf(offset)
+      if (index < 0) return
+      const { start, end } = this.blockRange(index)
+      const startOffset = this.offsets[start]
+      const endOffset = this.offsets[end]
+      if (this.state.selectStart === startOffset && this.state.selectEnd === endOffset) {
+        this.state.selectStart = -1
+        this.state.selectEnd = -1
+      } else {
+        this.state.selectStart = startOffset
+        this.state.selectEnd = endOffset
+      }
+      this.applySelection()
+    }
+
+    applySelection() {
+      const node = this.state.linesNode
+      if (!node) return
+      for (const row of node.querySelectorAll('.logview-row')) {
+        const offset = Number(row.dataset.offset)
+        row.classList.toggle('logview-row-bp', this.isSelected(offset))
+        const button = row.querySelector('.logview-copy')
+        if (this.isBlockStart(offset) && !button) row.insertAdjacentHTML('beforeend', this.copyButtonHtml(offset))
+        else if (!this.isBlockStart(offset) && button) button.remove()
+      }
+    }
+
+    jumpToSelection() {
+      if (this.state.selectStart < 0 || !this.state.linesNode) return
+      const row = this.state.linesNode.querySelector(`.logview-row[data-offset="${this.state.selectStart}"]`)
+      if (row) row.scrollIntoView({ block: 'center' })
+    }
+
+    clearSelection() {
+      this.state.selectStart = -1
+      this.state.selectEnd = -1
+      this.applySelection()
+    }
+
+    copyButtonHtml(offset) {
+      return '<button class="logview-copy" type="button" data-offset="' + offset + '" title="Copy block"><svg class="icon"><use href="#i-copy"></use></svg></button>'
+    }
+
+    copyAt(offset) {
+      const index = this.offsets.indexOf(offset)
+      if (index < 0) return
+      const { start, end } = this.blockRange(index)
+      const block = this.lines.slice(start, end + 1)
+      const text = block.length === 1 ? this.copyText(block[0]) : block.join('\n')
+      navigator.clipboard?.writeText(text).then(
+        () => Toast.show('Block copied'),
+        () => Toast.show('Clipboard unavailable', true),
+      )
+    }
+
+    // formatLine is the display form of one line: a SQL line is pretty-printed with its $1..$n
+    // values folded back in and the now-redundant bind array dropped; anything else is unchanged.
+    formatLine(line) {
+      const parsed = this.parseSql(line)
+      if (!parsed) return line
+      let sql = parsed.sql
+      if (parsed.values.length) sql = this.substitutePlaceholders(sql, parsed.values)
+      return parsed.prefix + this.prettySql(sql)
+    }
+
+    // copyText is what Copy puts on the clipboard: a SQL line yields just the runnable statement
+    // (values folded in, bind array dropped); anything else copies the raw line.
+    copyText(line) {
+      const parsed = this.parseSql(line)
+      if (!parsed) return line
+      let sql = parsed.sql
+      if (parsed.values.length) sql = this.substitutePlaceholders(sql, parsed.values)
+      return this.prettySql(sql)
+    }
+
+    parseSql(line) {
+      const match = line.match(SQL_START)
+      if (!match) return null
+      const start = match.index
+      const extracted = this.extractBindings(line.slice(start))
+      return { prefix: line.slice(0, start), sql: extracted.sql, values: extracted.values }
+    }
+
+    // extractBindings strips a trailing [..] bind array from the statement and reads its values,
+    // so `WHERE email = $1 [["email", "x"]]` yields sql `WHERE email = $1` with values ["x"].
+    extractBindings(text) {
+      const body = text.trimEnd()
+      if (!body.endsWith(']')) return { sql: text, values: [] }
+      let depth = 0
+      let quote = null
+      let open = -1
+      for (let i = 0; i < body.length; i++) {
+        const c = body[i]
+        if (quote) {
+          if (c === '\\') { i++; continue }
+          if (c === quote) quote = null
+          continue
+        }
+        if (c === '"' || c === "'") { quote = c; continue }
+        if (c === '[') { if (depth === 0) open = i; depth++ }
+        else if (c === ']') depth = Math.max(0, depth - 1)
+      }
+      if (open < 0) return { sql: text, values: [] }
+      return { sql: body.slice(0, open).trimEnd(), values: this.parseBindings(body.slice(open + 1, body.length - 1)) }
+    }
+
+    // parseBindings reads the inside of a bind array: a ["name", value] pair contributes its
+    // value, a bare element is the value itself (the Sequel flat form).
+    parseBindings(inner) {
+      return this.splitTopLevel(inner).map((part) => {
+        const p = part.trim()
+        if (p.startsWith('[') && p.endsWith(']')) {
+          const pair = this.splitTopLevel(p.slice(1, -1))
+          return pair.length >= 2 ? pair[1].trim() : p
+        }
+        return p
+      })
+    }
+
+    // splitTopLevel splits on commas that sit outside quotes and nested brackets.
+    splitTopLevel(text) {
+      const parts = []
+      let depth = 0
+      let quote = null
+      let start = 0
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i]
+        if (quote) {
+          if (c === '\\') { i++; continue }
+          if (c === quote) quote = null
+          continue
+        }
+        if (c === '"' || c === "'") { quote = c; continue }
+        if (c === '[') depth++
+        else if (c === ']') depth--
+        else if (c === ',' && depth === 0) { parts.push(text.slice(start, i)); start = i + 1 }
+      }
+      parts.push(text.slice(start))
+      return parts
+    }
+
+    // parseValue turns one bind token into a JS primitive so sqlValue can re-quote it for SQL.
+    parseValue(token) {
+      const t = token.trim()
+      if (t === 'nil' || t === 'null' || t === 'NULL') return null
+      try {
+        const parsed = JSON.parse(t)
+        if (parsed === null || typeof parsed === 'string' || typeof parsed === 'number' || typeof parsed === 'boolean') return parsed
+      } catch (error) { /* not JSON; fall through */ }
+      if (t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') return t.slice(1, -1)
+      return t
+    }
+
+    sqlValue(value) {
+      if (value === null) return 'NULL'
+      if (typeof value === 'number') return String(value)
+      if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE'
+      const text = String(value)
+      if (/^-?\d+(\.\d+)?$/.test(text)) return text
+      return "'" + text.replace(/'/g, "''") + "'"
+    }
+
+    substitutePlaceholders(sql, rawValues) {
+      const values = rawValues.map((token) => this.parseValue(token))
+      return sql.replace(/\$(\d+)/g, (whole, digits) => {
+        const index = Number(digits) - 1
+        return index >= 0 && index < values.length ? this.sqlValue(values[index]) : whole
+      })
+    }
+
+    // prettySql breaks a statement onto one line per clause keyword, leaving quoted strings
+    // intact so a value that spells a keyword is never split.
+    prettySql(sql) {
+      let out = ''
+      let i = 0
+      let first = true
+      const n = sql.length
+      while (i < n) {
+        const c = sql[i]
+        if (c === "'" || c === '"') {
+          const quote = c
+          let j = i + 1
+          while (j < n) {
+            if (sql[j] === '\\') { j += 2; continue }
+            if (sql[j] === quote) {
+              if (sql[j + 1] === quote) { j += 2; continue }
+              break
+            }
+            j++
+          }
+          out += sql.slice(i, j + 1)
+          i = j + 1
+          continue
+        }
+        if (c === '$' && sql[i + 1] === '$') {
+          const close = sql.indexOf('$$', i + 2)
+          if (close >= 0) { out += sql.slice(i, close + 2); i = close + 2; continue }
+        }
+        if (c === '$' && /[A-Za-z_]/.test(sql[i + 1] || '')) {
+          const tag = sql.slice(i + 1).match(/^[A-Za-z0-9_]*/)[0]
+          const open = '$' + tag + '$'
+          const close = sql.indexOf(open, i + open.length)
+          if (close >= 0) { out += sql.slice(i, close + open.length); i = close + open.length; continue }
+        }
+        if (/[A-Za-z]/.test(c)) {
+          const keyword = SQL_CLAUSES.find((kw) => sql.slice(i, i + kw.length).toLowerCase() === kw.toLowerCase())
+          if (keyword) {
+            const before = i > 0 ? sql[i - 1] : ''
+            const after = sql[i + keyword.length]
+            if ((!before || !/[A-Za-z0-9_]/.test(before)) && (after === undefined || !/[A-Za-z0-9_]/.test(after))) {
+              if (!first) out += '\n'
+              out += sql.slice(i, i + keyword.length)
+              first = false
+              i += keyword.length
+              continue
+            }
+          }
+        }
+        out += c
+        i++
+      }
+      return out.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').trim()
+    }
+  }
+</script>
+
+{#if !state.file}
+  <div class="card empty-state">
+    <strong>No log file selected</strong>
+    <span>Open the viewer from a log file's Interactive button.</span>
+  </div>
+{:else}
+  <div class="logview-page">
+    <div class="logview-bar">
+      <div class="logview-title">
+        <a class="logview-back" href={'#/app?app=' + encodeURIComponent(state.app) + '&tab=logs'}>&larr; Logs</a>
+        <span class="logview-name" title={state.file}>{state.app} / {state.file}</span>
+        <span class="text-muted logview-size">{Human.bytes(state.size)}</span>
+      </div>
+      <div class="logview-actions">
+        <button class="btn btn-sm" type="button" onclick="fez.togglePause()" title={state.paused ? 'Resume live loading' : 'Pause live loading'}>
+          <svg class="icon"><use href={state.paused ? '#i-play' : '#i-stop'}></use></svg>
+          {state.paused ? 'Resume' : 'Pause'}
+        </button>
+        <button class="btn btn-sm" class:active={state.follow} type="button" onclick="fez.toggleFollow()" title="Auto-scroll to the newest line">
+          Follow
+        </button>
+        <button class="btn btn-sm" type="button" onclick="fez.clear()" title="Empty the view (keeps following)">
+          <svg class="icon"><use href="#i-trash"></use></svg>
+          Clear
+        </button>
+        <button class="btn btn-sm" type="button" onclick="fez.toggleFullscreen()" title={state.fullscreen ? 'Leave fullscreen' : 'Fullscreen'}>
+          <svg class="icon"><use href="#i-scan"></use></svg>
+          {state.fullscreen ? 'Exit' : 'Fullscreen'}
+        </button>
+      </div>
+    </div>
+
+    <div class="logview-bar logview-filterbar">
+      <label class="logview-filter">
+        <svg class="icon"><use href="#i-search"></use></svg>
+        <input fez:this="filterNode" fez:keep="logview-filter" type="text" placeholder="Filter terms (substring match)" oninput="fez.queueFilter()" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="logview-mode" role="group" aria-label="Filter mode">
+        <button class="logview-mode-btn" class:active={state.mode === 'and'} type="button" onclick="fez.setMode('and')" title="Every term must match">AND</button>
+        <button class="logview-mode-btn" class:active={state.mode === 'or'} type="button" onclick="fez.setMode('or')" title="Any term may match">OR</button>
+      </div>
+      <span class="log-spacer"></span>
+      <button class="btn btn-sm" type="button" onclick="fez.jumpToSelection()" disabled={state.selectStart < 0} title="Scroll to the selected block">Selection</button>
+      <button class="btn btn-sm" type="button" onclick="fez.clearSelection()" disabled={state.selectStart < 0} title="Clear the selection">
+        <svg class="icon"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+
+    {#if state.error}
+      <div class="config-message error" role="status">{state.error}</div>
+    {/if}
+
+    <div class="logview-scroll" fez:this="scrollNode">
+      <div class="logview-lines" fez:this="linesNode" fez:keep="logview-lines"></div>
+    </div>
+
+    <div class="logview-footer">
+      <span class="text-muted">{state.paused ? 'Paused' : 'Following live'} · click a line to select its block</span>
+      <span class="text-muted">{state.shown} shown · {state.totalLines} lines</span>
+    </div>
+  </div>
+{/if}

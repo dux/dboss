@@ -69,6 +69,7 @@ func (h *Handler) routes() *http.ServeMux {
 	signedIn("GET /ui/log/channels", h.logChannels)
 	signedIn("GET /ui/log/tree", h.logTree)
 	signedIn("GET /ui/log/search", h.logSearch)
+	signedIn("GET /ui/log/file", h.logFile)
 	signedIn("GET /ui/log/blocked", h.logBlocked)
 	signedIn("GET /ui/exceptions", h.logExceptions)
 	session("POST /ui/exceptions/resolve", h.exceptionResolve)

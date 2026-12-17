@@ -13,7 +13,10 @@
     ]
 
     // Pages reached from another page keep that page's tab lit.
-    NAV_PARENT = { app: 'overview', exception: 'overview', blocked: 'sys' }
+    NAV_PARENT = { app: 'overview', exception: 'overview', blocked: 'sys', logviewer: 'overview' }
+
+    // Standalone tools rendered without the navbar and tabs, full width in their own window.
+    CHROMELESS = ['logviewer']
 
     init() {
       this.state.route = this.routeName() || 'overview'
@@ -64,6 +67,7 @@
     navigate() {
       const name = this.routeName() || 'overview'
       this.state.route = name
+      document.body.classList.toggle('chromeless', this.CHROMELESS.includes(name))
       const tag = 'tpl-' + name
       const outlet = document.getElementById('route-outlet')
       if (!outlet) return

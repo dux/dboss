@@ -30,6 +30,19 @@ func (s *Service) app(name string) (supervisor.Snapshot, error) {
 	return snapshot, nil
 }
 
+// AppDir is the on-disk folder of one app. The interactive log viewer reads an app's log files
+// from it, so it returns the raw snapshot directory without the decorate pass.
+func (s *Service) AppDir(name string) (string, error) {
+	snapshot, err := s.runtime.Snapshot(name)
+	if err != nil {
+		return "", err
+	}
+	if snapshot.Dir == "" {
+		return "", fault.Invalidf("unknown app")
+	}
+	return snapshot.Dir, nil
+}
+
 // DiskRefresh measures one app on demand. It only reads the filesystem, so it writes no audit row.
 func (s *Service) DiskRefresh(name string) (supervisor.DiskUsage, error) {
 	if s.disk == nil {

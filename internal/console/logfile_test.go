@@ -22,9 +22,9 @@ func logFileFixture(t *testing.T) (handler *Handler, cookie *http.Cookie, sessio
 		t.Fatal(err)
 	}
 	for path, contents := range map[string]string{
-		filepath.Join(logDir, "production.log"):        "first line\nsecond line\n",
-		filepath.Join(logDir, "nested", "worker.log"):  "nested line\n",
-		filepath.Join(dir, "secret.txt"):               "secret",
+		filepath.Join(logDir, "production.log"):       "first line\nsecond line\n",
+		filepath.Join(logDir, "nested", "worker.log"): "nested line\n",
+		filepath.Join(dir, "secret.txt"):              "secret",
 	} {
 		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 			t.Fatal(err)

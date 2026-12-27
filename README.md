@@ -289,7 +289,7 @@ Every app-level key can be set once under `defaults:` in the host file and repea
 ```
 $ dboss config --keys tokens
 Tokens  (dboss-server.yaml)
-  tokens.github   outbound: personal access token a pull hook, a PR copy and dboss add use for a private GitHub repo; consumed from the process environment only  e.g. $GITHUB_TOKEN
+  tokens.github   outbound: personal access token a pull hook, a PR copy and dboss app add use for a private GitHub repo; consumed from the process environment only  e.g. $GITHUB_TOKEN
   tokens.dboss    inbound: every /api call presents it and it grants every action; /hooks pings and /metrics accept it too; unset refuses the API                           e.g. $DBOSS_TOKEN
   tokens.webhook  inbound: the token /hooks ping URLs carry and /metrics takes; empty derives it from tokens.dboss (dboss token prints it)                                  e.g. $DBOSS_WEBHOOK_TOKEN
 ```
@@ -425,7 +425,7 @@ job     | tick
 ```
 
 Once the app runs, pressing `r` in that terminal restarts it without asking.
-It is the same audited restart as `dboss restart`, so a web process rolls with no downtime.
+It is the same audited restart as `dboss app restart`, so a web process rolls with no downtime.
 Typed keys are not echoed while a dev session runs, and Ctrl-C still stops it.
 
 A web process shows the address to open (its `canonical_host`, else its first hostname), a worker says `worker`, and an app in maintenance says so.
@@ -452,9 +452,9 @@ A host whose `dir` lives outside the checkout never sees it.
 ### Startup and the running list
 
 On start the host clears every listener in `ports`, then starts the apps listed in `dir/state/running.json` that have `autostart: true` (the default).
-That file is written on every `run` and `stop`, so an app you stopped stays stopped across restarts.
+That file is written on every `dboss app start` and `dboss app stop`, so an app you stopped stays stopped across restarts.
 When the file does not exist yet, which is the case on a first start, every discovered app with `autostart: true` is started.
-An app with `autostart: false` stays down across host restarts until `dboss run`, the console, or the first proxied request starts it.
+An app with `autostart: false` stays down across host restarts until `dboss app start`, the console, or the first proxied request starts it.
 An app with `autostart: button` also stays down, but a request answers a page with a start button and only its POST starts the app, so a crawler or a favicon request never does.
 A stopped app is also started by the first proxied request, which gets the `starting` page; it reloads every 5 seconds until the app answers.
 
@@ -513,7 +513,7 @@ One row is one record, not one physical line:
 * A row is capped at 1000 lines or 256 KiB. Its level comes from its first line.
 
 A record that is still being written is not cut: while a log was written to in the last 2 seconds its last open row waits for the next pass.
-`dboss logs` prints each process's newest stdout rows from the store followed by the lines not ingested yet, `dboss logs -f` tails the live file, and `dboss logs --search q [--level l] [--channel c] [-n rows]` queries the same store the viewer uses and prints matching rows.
+`dboss app logs` prints each process's newest stdout rows from the store followed by the lines not ingested yet, `dboss app logs -f` tails the live file, and `dboss app logs --search q [--level l] [--channel c] [-n rows]` queries the same store the viewer uses and prints matching rows.
 
 Each app has its own page, `#/app?app=<name>&tab=<tab>`, opened from the app name or the **Logs**, **Traffic** and **Exceptions** buttons on its card on the Overview.
 It shows the same card, then the **Logs**, **Traffic**, **Exceptions**, **Events** and **Audit** tabs.
@@ -575,7 +575,7 @@ At `maintenance_at` each closed day is compacted into one file, deduplicated by 
 `events.retention` (default `365d`) removes raw days; the indexes stay, so counts and facets outlive the events.
 `events.retention: 0` stops ingesting events and keeps what is stored.
 
-**Filters** are one line, used by the console, `dboss events --filter`, funnel steps and saved views:
+**Filters** are one line, used by the console, `dboss app events --filter`, funnel steps and saved views:
 
 ```
 checkout_completed plan:pro -#internal value>10 data.items>=3 user=u_42 since=7d "timeout"
@@ -617,12 +617,12 @@ db.query("SELECT event, count(*) FROM events WHERE date >= current_date - 7 GROU
 The Parquet files are written once and replaced whole, so any number of readers can open them next to dboss without a lock.
 
 ```
-dboss events [app] [--filter f] [--since 7d]    counts per namespace and event
-dboss events [app] --tail 20                    the newest events
-dboss events [app] --facets plan                values of a tag key; # labels, tags the keys, data. the data keys
-dboss events [app] --sql "SELECT ..."           DuckDB SQL over the views
-dboss events views [app]                        saved views and funnels, the files and views.sql
-dboss events funnel [app] checkout --since 30d  run a funnel
+dboss app events [app] [--filter f] [--since 7d]    counts per namespace and event
+dboss app events [app] --tail 20                    the newest events
+dboss app events [app] --facets plan                values of a tag key; # labels, tags the keys, data. the data keys
+dboss app events [app] --sql "SELECT ..."           DuckDB SQL over the views
+dboss app events views [app]                        saved views and funnels, the files and views.sql
+dboss app events funnel [app] checkout --since 30d  run a funnel
 ```
 
 ## Temporary files
@@ -678,14 +678,14 @@ cron:
 `schedule` is either `every <n><s|m|h|d>` or a standard five-field cron expression.
 Jobs run in the app folder with the app environment, log to their own `cron-<job>` channel in the log store, and do not count as activity for idle stop.
 A stopped or idle app still fires its jobs, and there is no catch-up after a daemon restart.
-`dboss cron [app]` lists jobs, next run and last result; `dboss cron run [app] <job>` starts one now; the console card has a **Run** button.
+`dboss app cron [app]` lists jobs, next run and last result; `dboss app cron run [app] <job>` starts one now; the console card has a **Run** button.
 
 ## Adding an app from git
 
 A repository that carries its own `dboss.yaml` (or `config/dboss.yaml`) is a complete app, so a host can install it from its URL: **Add app** on the console's overview, or
 
 ```
-dboss add https://github.com/acme/shop [--name shop] [--branch main] [--host shop.box.example.com]
+dboss app add https://github.com/acme/shop [--name shop] [--branch main] [--host shop.box.example.com]
 ```
 
 The URL may be `https://host/owner/repo`, `ssh://...`, `git@host:owner/repo` or the GitHub shorthand `owner/repo`, which becomes `https://github.com/owner/repo.git`.
@@ -808,7 +808,7 @@ hooks:
     overlap: false      # skip a ping while the previous run is still going
 ```
 
-A hook can also be written as the bare boolean `deploy: true`, shorthand for `git pull --ff-only` in the app folder plus `restart: true`; `git` must be on the service user's `PATH`, and a non-fast-forward update or a dirty tree fails the hook without restarting. `dboss hooks [app]` shows the resolved command.
+A hook can also be written as the bare boolean `deploy: true`, shorthand for `git pull --ff-only` in the app folder plus `restart: true`; `git` must be on the service user's `PATH`, and a non-fast-forward update or a dirty tree fails the hook without restarting. `dboss app hooks [app]` shows the resolved command.
 A Git checkout with a remote gets `deploy: true` automatically when the app file declares no `deploy` hook.
 A declared `deploy` hook replaces it, including one with `disabled: true`.
 A folder without `.git`, such as one shipped by `dboss deploy sync`, gets no automatic hook.
@@ -821,15 +821,15 @@ The pull hook, the console's **Update** and `dboss deploy sync` refuse a checkou
 
 For a private repo, set `tokens.github` (a PAT) in the host file; write `$GITHUB_TOKEN` to keep it out of the file. dboss hands it to the pull through the environment only, via a credential helper (git 2.31+), so it never lands in argv, the repo's config or the app's processes; with no token the pull stays anonymous.
 
-The ping URL is `https://<management.host>/hooks/<app>/<hook>`. Every ping presents the webhook token: `tokens.webhook` from the host file, or, when it is empty, a token derived from `tokens.dboss` with HMAC-SHA256 that cannot be turned back into it. `dboss token` prints it and the ping URLs `dboss hooks` shows carry it, so a Git host never holds the admin token; `tokens.dboss` itself is accepted too.
+The ping URL is `https://<management.host>/hooks/<app>/<hook>`. Every ping presents the webhook token: `tokens.webhook` from the host file, or, when it is empty, a token derived from `tokens.dboss` with HMAC-SHA256 that cannot be turned back into it. `dboss token` prints it and the ping URLs `dboss app hooks` shows carry it, so a Git host never holds the admin token; `tokens.dboss` itself is accepted too.
 The derived token is only as strong as `tokens.dboss`: anyone holding it can test guesses of the admin token offline, so make `tokens.dboss` random (`openssl rand -hex 32`), never a word or a short phrase.
 Set `tokens.webhook` explicitly to rotate the webhook token on its own; rotating `tokens.dboss` rotates a derived one with it. Paste it into the sender: `?token=<token>` in the URL, `Authorization: Bearer`, `X-Gitlab-Token` (GitLab's Secret token field), or a GitHub `X-Hub-Signature-256` HMAC over the raw body (GitHub's Secret field). Without the token every ping answers `401`. A wrong token makes the next check from that client address wait 3s, stacking up to 30s, after which pings answer `429` at once; a sender with the right token never waits. `X-GitHub-Event: ping` (sent when the webhook is created) is acknowledged without running anything.
 
-`dboss hooks [app]` lists hooks with their last result and the ready-made ping URL; `dboss hooks run [app] <hook>` starts one now. To change the token, edit it and run `dboss rescan`; the old URLs stop working. Hooks run in the app folder with the app environment, log to a `hook-<name>` channel, and leave the app alone unless `restart: true`.
+`dboss app hooks [app]` lists hooks with their last result and the ready-made ping URL; `dboss app hooks run [app] <hook>` starts one now. To change the token, edit it and run `dboss rescan`; the old URLs stop working. Hooks run in the app folder with the app environment, log to a `hook-<name>` channel, and leave the app alone unless `restart: true`.
 
 `GET /hooks/<app>/<hook>` with the same token answers the hook's last result, whether it is `running` or `restarting` the app, and the tail of its last output; `dboss deploy git` polls it.
 
-`dboss exec [app] <command> [args...]` runs a one-off command in the same environment and prints its combined output. Options come before the command, so the command's own flags pass through; `--timeout` (default 1m) kills it, and its exit code becomes dboss's exit code.
+`dboss app exec [app] <command> [args...]` runs a one-off command in the same environment and prints its combined output. Options come before the command, so the command's own flags pass through; `--timeout` (default 1m) kills it, and its exit code becomes dboss's exit code.
 
 ## Lifecycle steps
 
@@ -841,7 +841,7 @@ lifecycle:
   start:                            # before every start; processes wait for it
     command: bundle exec rake db:migrate
     timeout: 10m                    # default 3m
-  destroy: bin/drop-db              # after dboss destroy stops the app
+  destroy: bin/drop-db              # after dboss app destroy stops the app
 ```
 
 Each step runs in the app folder with the cron and hook environment (no `PORT`) and logs to a `lifecycle-<step>` channel.
@@ -849,7 +849,7 @@ Each step runs in the app folder with the cron and hook environment (no `PORT`) 
 * `create` runs inside the first start, before `start`. The app is recorded in `dir/state/created.json` only when it exits 0, so a failure retries on the next start, and destroy clears the record. An app that already existed runs it once on its next start, so write it to be idempotent.
 * `start` runs on every start and restart, including a wake by the proxy. The app stays `starting` meanwhile and its processes spawn only after a clean exit. A process restarted after a crash does not rerun it.
 * A failed or timed-out `create` or `start` leaves the app `crashed` with the step's output in the error log and sends the `crash` event. Stopping the app kills a step still running.
-* `destroy` runs after `dboss destroy` has stopped and detached the app, before its folder is removed. It is cleanup: a failure is logged and sends `hook-failed`, and the destroy still completes.
+* `destroy` runs after `dboss app destroy` has stopped and detached the app, before its folder is removed. It is cleanup: a failure is logged and sends `hook-failed`, and the destroy still completes.
 * An app with `db.pg` gets its database between its `branch` step and `create`, so `create`, `start` and `destroy` already see `DATABASE_URL` (see [A database per app](#a-database-per-app)).
 
 ## PR copies
@@ -890,7 +890,7 @@ A short hash is resolved by a blobless fetch of every branch and PR ref followed
 The remote is the parent checkout's tracking remote, else `origin`, and `tokens.github` authenticates GitHub over https.
 
 The copy is the folder `dboss_pr_<parent>_<label>` in the apps root, such as `dboss_pr_shop_12` or `dboss_pr_shop_c1a2b3c4d`.
-`dboss add` and the console refuse that prefix, and discovery sorts copies after every other app so a copy never takes a real app's host.
+`dboss app add` and the console refuse that prefix, and discovery sorts copies after every other app so a copy never takes a real app's host.
 
 * `pr-deploy` fetches that one commit (depth 1) into a fresh repository on the local branch `pr-<label>`, renders the commit's `dboss.yaml` as above and writes it as a full `dboss.local.yaml` (excluded in `.git/info/exclude`) with `hooks`, `server`, `deploy` and `branch` dropped and `deletable: true` set. It waits for the start.
 * A copy has no pull hook. When it exists at another commit, or with `--force`, it is deleted (its `destroy` step runs) and created again; at the same commit it is only started. A new commit therefore runs `destroy` and then `create`, and the URL is down in between. Keep data across pushes by not dropping the database in `destroy`: `db.pg` reuses the database it owns.
@@ -900,10 +900,10 @@ The copy is the folder `dboss_pr_<parent>_<label>` in the apps root, such as `db
 * Both actions run through `ops` and are audited as `pr-deploy` and `pr-close` on the parent, naming the copy, the result and the commit.
 
 ```sh
-dboss pr deploy 12 --app shop        # or a commit hash; --force recreates at the same commit
-dboss pr close 12 --app shop
-dboss pr ls                          # every copy, or --app shop
-ssh server dboss pr deploy 12 --app shop   # from a laptop
+dboss app pr deploy 12 --app shop        # or a commit hash; --force recreates at the same commit
+dboss app pr close 12 --app shop
+dboss app pr ls                          # every copy, or --app shop
+ssh server dboss app pr deploy 12 --app shop   # from a laptop
 ```
 
 `--app` defaults to the app of the current folder; `ls` without it lists all copies, each with its parent, ref, commit, state, URLs and a link to the PR (`/pull/N` or `/commit/sha` on GitHub, `/-/merge_requests/N` or `/-/commit/sha` on GitLab).
@@ -924,7 +924,7 @@ curl -fsS -X POST "https://dboss.example/hooks/shop/pr?token=$DBOSS_TOKEN&action
 ```
 
 In the console a copy's card shows a "PR #12 of shop" or "commit 1a2b3c4d of shop" badge that links to the parent, and the overview lists copies right after their parent.
-The copy is a normal app otherwise, so the request log, metrics and `dboss ls` all see it.
+The copy is a normal app otherwise, so the request log, metrics and `dboss app ls` all see it.
 
 ## PubSub channels
 
@@ -972,11 +972,11 @@ curl -X POST https://myapp.example.com/socketio/chat \
   -d '{"event":"message","data":{"text":"hello"}}'
 ```
 
-The secret is accepted as `?token=`, `Authorization: Bearer` or `X-Pubsub-Token`, and satisfies a publish even when the app sets `basic_auth`. With no `secret` in the config, dboss generates a 64-character one per web process under `dir/state/pubsub-secrets.json` on first use; `dboss pubsub` prints it, and `dboss pubsub rotate [app]` replaces it.
+The secret is accepted as `?token=`, `Authorization: Bearer` or `X-Pubsub-Token`, and satisfies a publish even when the app sets `basic_auth`. With no `secret` in the config, dboss generates a 64-character one per web process under `dir/state/pubsub-secrets.json` on first use; `dboss app pubsub` prints it, and `dboss app pubsub rotate [app]` replaces it.
 
 **Self-test.** With `test: true`, `GET <path>/_test` serves a page that opens a WebSocket and an SSE connection and reports PASS or FAIL in the browser.
 
-`dboss pubsub [app]` lists channels and subscriber counts, `dboss pubsub secret [app] [--process name]` prints the credential and example URLs, `dboss pubsub publish [app] <channel> [--event name] [--data json|-] [--process name]` sends a message through the control socket, and `dboss pubsub help` prints the integration guide. Name `--process` only when the app runs several hubs. The console's **PubSub** tab (when any web process sets `pubsub`) shows the same and can publish a test message. Channels are one path segment; `client.js`, `_test` and `_selftest` are reserved. Metrics are `dboss_pubsub_clients`, `dboss_pubsub_channels` and `dboss_pubsub_messages_total`, each labeled by app.
+`dboss app pubsub [app]` lists channels and subscriber counts, `dboss app pubsub secret [app] [--process name]` prints the credential and example URLs, `dboss app pubsub publish [app] <channel> [--event name] [--data json|-] [--process name]` sends a message through the control socket, and `dboss app pubsub help` prints the integration guide. Name `--process` only when the app runs several hubs. The console's **PubSub** tab (when any web process sets `pubsub`) shows the same and can publish a test message. Channels are one path segment; `client.js`, `_test` and `_selftest` are reserved. Metrics are `dboss_pubsub_clients`, `dboss_pubsub_channels` and `dboss_pubsub_messages_total`, each labeled by app.
 
 ## Vibe: an AI harness on the app
 
@@ -1028,7 +1028,7 @@ The management host also serves three endpoints:
 
 `healthz` and `readyz` are open so an uptime checker or load balancer can reach them. `metrics` requires the webhook token (`dboss token`, or `tokens.dboss`) as `Authorization: Bearer <token>`, so a scrape config never holds the admin token, and answers `404` when no token is set. All three answer on the management host only.
 
-Each app also answers on its own hosts at the built-in `/.well-known/dboss/health`: `200 {"app","state"}` while a visitor would be served, `503` otherwise. An app stopped by `idle_stop` (or `dboss stop`) still answers `200` with `"state":"stopped"`, because the next request wakes it, so a Cloudflare Health Check or Load Balancer never flags a sleeping app. Draining, maintenance, starting, crashed and a stopped `autostart: button` app answer `503`. It runs before basic auth and never wakes a stopped app, so a Cloudflare health check or uptime monitor can probe the app domain directly. The path is fixed; the readiness path dboss probes on the app is the web process's `health`.
+Each app also answers on its own hosts at the built-in `/.well-known/dboss/health`: `200 {"app","state"}` while a visitor would be served, `503` otherwise. An app stopped by `idle_stop` (or `dboss app stop`) still answers `200` with `"state":"stopped"`, because the next request wakes it, so a Cloudflare Health Check or Load Balancer never flags a sleeping app. Draining, maintenance, starting, crashed and a stopped `autostart: button` app answer `503`. It runs before basic auth and never wakes a stopped app, so a Cloudflare health check or uptime monitor can probe the app domain directly. The path is fixed; the readiness path dboss probes on the app is the web process's `health`.
 
 The supervisor also watches each web process for its whole lifetime: the `health` path declared on the web procfile entry (e.g. `/up`, or omitted for a TCP connect) gates startup readiness within `health_timeout`, polled every 500ms, because that decides how long a visitor who woke the app waits on the starting page. Once the process answers, the same check keeps running at the slower `liveness_interval` (default `10s`, and `5m` in a hand-run session, where a developer watching one app does not need it polled every ten seconds and every poll lands in their own request log), so a healthy app is not asked twice a second for its whole life; after `unhealthy_threshold` consecutive failures (default `3`) the process is killed and the normal restart policy, backoff (1s doubling up to 60s) and `max_restarts` apply. Set `unhealthy_threshold: 0` for startup-only readiness. Background workers are not polled.
 
@@ -1096,7 +1096,7 @@ db:
   pg: shop                      # lowercase letters, digits and _
 ```
 
-On every start, after the `branch` step and before `create`, dboss makes sure the server has a login role and a database named `shop`, owned by that role, then logs in once as the role and disconnects. The app's processes, cron jobs, hooks, lifecycle steps and `dboss exec` all get `DATABASE_URL`, `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD`; they win over `.env` and `env`.
+On every start, after the `branch` step and before `create`, dboss makes sure the server has a login role and a database named `shop`, owned by that role, then logs in once as the role and disconnects. The app's processes, cron jobs, hooks, lifecycle steps and `dboss app exec` all get `DATABASE_URL`, `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD`; they win over `.env` and `env`.
 
 * The password is generated once, kept in `dir/state/pg-roles.json` and sent to the server only as a SCRAM hash, so it never appears in a statement the server may log.
 * A server dboss reaches through a Unix socket is handed to the app as `127.0.0.1` on the same port, so the password login works with the stock `pg_hba.conf` (which only lets a socket login in as the OS user of the same name).
@@ -1178,7 +1178,7 @@ procfile:
 
 ## Sandbox
 
-`sandbox: true` confines every command dboss runs for an app: its procfile processes, cron jobs, hooks, lifecycle steps and `dboss exec`.
+`sandbox: true` confines every command dboss runs for an app: its procfile processes, cron jobs, hooks, lifecycle steps and `dboss app exec`.
 It needs Linux 6.12+ (Landlock ABI 6) with unprivileged user namespaces, and nothing else: no root, no container runtime, no extra package.
 
 ```yaml
@@ -1220,8 +1220,8 @@ The launcher covers `/run`, the apps folder and the private folders with empty t
 Everything the command starts inherits all of it, and Landlock forbids undoing the mounts.
 
 * A host that cannot sandbox (another OS, an older kernel, user namespaces restricted, as Ubuntu's AppArmor does by default) refuses to start a sandboxed process, so an app that asked for one never runs without it. A dev session warns and runs it unconfined.
-* `dboss doctor` checks the machine and every sandboxed bind port; the console's app card shows a **Sandbox** badge while a process runs in it, and `dboss status --json` reports `"sandbox": true` per process.
-* `dboss exec` runs in the sandbox too, which makes it the quickest way to try one: `dboss exec shop cat ../other/.env` fails. To step outside, use a shell on the box.
+* `dboss doctor` checks the machine and every sandboxed bind port; the console's app card shows a **Sandbox** badge while a process runs in it, and `dboss app status --json` reports `"sandbox": true` per process.
+* `dboss app exec` runs in the sandbox too, which makes it the quickest way to try one: `dboss app exec shop cat ../other/.env` fails. To step outside, use a shell on the box.
 * `DBOSS_SOCKET` and `DBOSS_EVENTS_DIR` are not set inside it, since both point into the hidden runtime folder; publish to PubSub over HTTP with the hub's secret instead.
 * dboss's own commands, the `branch` checkout and the `deploy: true` pull, run outside it, because they rewrite the checkout.
 * Only Linux amd64 and arm64 are supported; a 32-bit system call from inside the sandbox kills the process.
@@ -1326,7 +1326,7 @@ Every page dboss answers with itself is built in and can be replaced, the server
 | `waiting` | 503 | a hand-run `dboss start` still waits for ENTER; it reloads every 5 seconds |
 | `stopped` | 503 | an `autostart: button` app is stopped; it carries the start button |
 | `crashed` | 503 | the app hit its restart limit |
-| `maintenance` | 503 | `dboss maintenance <app> on` |
+| `maintenance` | 503 | `dboss app maintenance <app> on` |
 | `error` | 502/5xx | the app is unreachable, or answers 5xx (see below) |
 | `forbidden` | 403 | `allow_ips` turns the visitor away |
 | `blocked` | 403 | the `deny` list covers the path |
@@ -1353,7 +1353,7 @@ An app's own `404`s are never touched.
 
 ## Restarts, scaling and forwarded headers
 
-`dboss restart` (and the console button, and a `restart: true` deploy hook) **rolls** a running app with a web process.
+`dboss app restart` (and the console button, and a `restart: true` deploy hook) **rolls** a running app with a web process.
 Each web copy in turn gets a replacement started in a free port slot next to it; once the replacement passes its health check the proxy's route moves to it, the old copy leaves the route, gets `stop_timeout` for its in-flight requests, then `stop_signal`, then a kill.
 A replacement that exits or never passes `health_timeout` is killed, the old copy keeps serving, `health-timeout` is posted and the restart returns the error, so a broken release never takes the app down.
 Workers are stopped and started again, never run twice at once, and the `start` lifecycle step runs first.
@@ -1366,9 +1366,9 @@ The proxy sends each request to the ready copy of the matched web process with t
 A web process holds one spare port on top of its copies for the roll, so the port a copy listens on alternates between restarts.
 A changed `count` applies on the next restart.
 
-`dboss stop` (and the console button) first marks the app **draining**: the proxy answers new requests with `503` and `Retry-After`, while requests already in flight finish, bounded by `stop_timeout`. Only then does the supervisor send `stop_signal` to the process group. The app card shows a `draining` badge and `dboss ls` prints it in the state.
+`dboss app stop` (and the console button) first marks the app **draining**: the proxy answers new requests with `503` and `Retry-After`, while requests already in flight finish, bounded by `stop_timeout`. Only then does the supervisor send `stop_signal` to the process group. The app card shows a `draining` badge and `dboss app ls` prints it in the state.
 
-`deletable: true` opts an app into permanent removal through `dboss destroy <app>` or the console's **Destroy** button; the default is false.
+`deletable: true` opts an app into permanent removal through `dboss app destroy <app>` or the console's **Destroy** button; the default is false.
 Destroy drains and stops the app, clears its running and maintenance state, removes its entry from the apps directory and drops it from the live host.
 The app folder is removed recursively.
 Single-app mode cannot destroy itself, and retained logs, audit rows and config history continue through their normal retention.

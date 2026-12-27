@@ -126,12 +126,12 @@ func TestAuditRecordsAPIActions(t *testing.T) {
 
 func TestCLIOverTheSocket(t *testing.T) {
 	ensureRunning(t, "bun")
-	if out := cli(t, "ls"); !strings.Contains(out, "bun") || !strings.Contains(out, "sinatra") {
-		t.Fatalf("dboss ls:\n%s", out)
+	if out := cli(t, "app", "ls"); !strings.Contains(out, "bun") || !strings.Contains(out, "sinatra") {
+		t.Fatalf("dboss app ls:\n%s", out)
 	}
 	var s snapshot
-	if err := json.Unmarshal([]byte(cli(t, "status", "bun", "--json")), &s); err != nil || s.Name != "bun" {
-		t.Fatalf("dboss status --json: %v %+v", err, s)
+	if err := json.Unmarshal([]byte(cli(t, "app", "status", "bun", "--json")), &s); err != nil || s.Name != "bun" {
+		t.Fatalf("dboss app status --json: %v %+v", err, s)
 	}
 	if out := cli(t, "ports"); !strings.Contains(out, "bun") {
 		t.Fatalf("dboss ports:\n%s", out)
@@ -139,13 +139,13 @@ func TestCLIOverTheSocket(t *testing.T) {
 	if out := cli(t, "check"); !strings.Contains(out, "ok") {
 		t.Fatalf("dboss check:\n%s", out)
 	}
-	if out := cli(t, "cron", "bun"); !strings.Contains(out, "heartbeat") {
-		t.Fatalf("dboss cron bun:\n%s", out)
+	if out := cli(t, "app", "cron", "bun"); !strings.Contains(out, "heartbeat") {
+		t.Fatalf("dboss app cron bun:\n%s", out)
 	}
-	if out := cli(t, "exec", "bun", "sh", "-c", "echo $APP_NAME"); strings.TrimSpace(out) != "bun" {
-		t.Fatalf("dboss exec:\n%s", out)
+	if out := cli(t, "app", "exec", "bun", "sh", "-c", "echo $APP_NAME"); strings.TrimSpace(out) != "bun" {
+		t.Fatalf("dboss app exec:\n%s", out)
 	}
-	if out, err := cliTry("destroy", "bun"); err == nil {
-		t.Fatalf("dboss destroy bun succeeded:\n%s", out)
+	if out, err := cliTry("app", "destroy", "bun"); err == nil {
+		t.Fatalf("dboss app destroy bun succeeded:\n%s", out)
 	}
 }

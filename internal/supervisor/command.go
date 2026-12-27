@@ -14,7 +14,7 @@ import (
 )
 
 // newCommand builds one child of an app: a config line through /bin/sh -c, or the argv of
-// `dboss exec` (already split by the caller's shell) with argv[0] resolved against the app's
+// `dboss app exec` (already split by the caller's shell) with argv[0] resolved against the app's
 // PATH. It runs in dir, in its own session, so a stop signals the shell and its children alike.
 // With a policy it starts through the sandbox launcher instead.
 func newCommand(dir string, command apps.Command, env map[string]string, policy *sandbox.Policy) (*exec.Cmd, error) {

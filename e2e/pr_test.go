@@ -72,11 +72,11 @@ lifecycle:
 	copyDir := filepath.Join(host.root, "apps", "dboss_pr_prdemo_7")
 
 	t.Run("cli creates, then leaves the same commit alone", func(t *testing.T) {
-		if out := cli(t, "pr", "deploy", "7", "--app", "prdemo"); !strings.Contains(out, "created dboss_pr_prdemo_7 at "+first[:12]) {
+		if out := cli(t, "app", "pr", "deploy", "7", "--app", "prdemo"); !strings.Contains(out, "created dboss_pr_prdemo_7 at "+first[:12]) {
 			t.Fatalf("deploy said %s", out)
 		}
 		expectBody(t, serving(t, "pr-7.prdemo.lvh.me", "/up"), `"status":"ok"`)
-		if out := cli(t, "pr", "deploy", "7", "--app", "prdemo"); !strings.Contains(out, "unchanged dboss_pr_prdemo_7") {
+		if out := cli(t, "app", "pr", "deploy", "7", "--app", "prdemo"); !strings.Contains(out, "unchanged dboss_pr_prdemo_7") {
 			t.Fatalf("redeploy said %s", out)
 		}
 	})
@@ -114,7 +114,7 @@ lifecycle:
 
 	t.Run("a short commit, removed with its parent", func(t *testing.T) {
 		head := origin.git(origin.work, "rev-parse", "HEAD")
-		if out := cli(t, "pr", "deploy", head[:7], "--app", "prdemo"); !strings.Contains(out, "created dboss_pr_prdemo_c"+head[:8]) {
+		if out := cli(t, "app", "pr", "deploy", head[:7], "--app", "prdemo"); !strings.Contains(out, "created dboss_pr_prdemo_c"+head[:8]) {
 			t.Fatalf("deploy said %s", out)
 		}
 		expectStatus(t, serving(t, "pr-c"+head[:8]+".prdemo.lvh.me", "/up"), http.StatusOK)

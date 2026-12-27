@@ -14,7 +14,7 @@ import (
 	"dboss/internal/ops"
 )
 
-// printEvents renders the answers of `dboss events` as tables.
+// printEvents renders the answers of `dboss app events` as tables.
 func (c CLI) printEvents(method string, data any) error {
 	writer := tabwriter.NewWriter(c.Out, 0, 4, 2, ' ', 0)
 	switch method {

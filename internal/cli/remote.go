@@ -119,7 +119,7 @@ func (c CLI) remote(command string, args []string) error {
 }
 
 // stopDevSession ends the dev session of the folder's own app: in a dev session the app is the
-// session, so `dboss stop` stops the whole process (apps included) rather than leaving an empty
+// session, so `dboss app stop` stops the whole process (apps included) rather than leaving an empty
 // daemon behind. It reports false outside a dev folder, for another app, or for a socket that is
 // not the folder's own (a deployed app folder reaches the host session).
 func (c CLI) stopDevSession(here *workdir, socket, app string, jsonOutput bool) (bool, error) {
@@ -146,37 +146,37 @@ func (c CLI) parseRemote(command string, opts *remoteOptions, here *workdir) (ct
 	request := ctl.Request{Method: command}
 	var err error
 	switch command {
-	case "ls", "hosts", "rescan", "ports", ctl.LoginMethod:
-		if len(opts.rest) != 0 && command != "hosts" {
+	case "rescan", "ports", ctl.LoginMethod:
+		if len(opts.rest) != 0 {
 			return request, fmt.Errorf("usage: dboss %s", command)
 		}
-		if command == "hosts" {
-			if len(opts.rest) > 1 {
-				return request, errors.New("usage: dboss hosts [app]")
-			}
-			request.Method = ops.ActionList
-			if len(opts.rest) == 1 {
-				request.App = opts.rest[0]
-			}
+	case "ls":
+		if len(opts.rest) != 0 {
+			return request, errors.New("usage: dboss app ls")
 		}
-	case "run", "stop", "restart", "destroy", "status":
-		if command == "run" {
-			request.Method = ops.ActionStart
-		}
+	case "hosts":
 		if len(opts.rest) > 1 {
-			return request, fmt.Errorf("usage: dboss %s [app]", command)
+			return request, errors.New("usage: dboss app hosts [app]")
+		}
+		request.Method = ops.ActionList
+		if len(opts.rest) == 1 {
+			request.App = opts.rest[0]
+		}
+	case "start", "stop", "restart", "destroy", "status":
+		if len(opts.rest) > 1 {
+			return request, fmt.Errorf("usage: dboss app %s [app]", command)
 		}
 		if request.App, err = here.app(opts.rest); err != nil {
-			return request, fmt.Errorf("usage: dboss %s <app> (%w)", command, err)
+			return request, fmt.Errorf("usage: dboss app %s <app> (%w)", command, err)
 		}
 	case "maintenance":
 		rest := opts.rest
 		if len(rest) == 0 || len(rest) > 2 || (rest[len(rest)-1] != "on" && rest[len(rest)-1] != "off") {
-			return request, errors.New("usage: dboss maintenance [app] on|off")
+			return request, errors.New("usage: dboss app maintenance [app] on|off")
 		}
 		request.On = rest[len(rest)-1] == "on"
 		if request.App, err = here.app(rest[:len(rest)-1]); err != nil {
-			return request, fmt.Errorf("usage: dboss maintenance <app> on|off (%w)", err)
+			return request, fmt.Errorf("usage: dboss app maintenance <app> on|off (%w)", err)
 		}
 	case "logs":
 		return c.parseLogs(opts, here)
@@ -200,7 +200,7 @@ func (c CLI) parseRemote(command string, opts *remoteOptions, here *workdir) (ct
 	return request, nil
 }
 
-const eventsUsage = "usage: dboss events [app] [--filter f] [--since 7d] [--tail n | --facets key | --sql q] | views [app] | funnel [app] <name>"
+const eventsUsage = "usage: dboss app events [app] [--filter f] [--since 7d] [--tail n | --facets key | --sql q] | views [app] | funnel [app] <name>"
 
 // parseEvents reads `events [app]` with one of its modes, `events views [app]` and
 // `events funnel [app] <name>`.
@@ -286,13 +286,13 @@ func (c CLI) parseAdd(args []string) (ctl.Request, error) {
 		return request, err
 	}
 	if len(operands) != 1 {
-		return request, errors.New("usage: dboss add <git-url> [--name name] [--branch branch] [--host host]")
+		return request, errors.New("usage: dboss app add <git-url> [--name name] [--branch branch] [--host host]")
 	}
 	request.Repo, request.App, request.Branch, request.Host = operands[0], *name, *branch, *host
 	return request, nil
 }
 
-const prUsage = "usage: dboss pr deploy <num_or_hash> [--app app] [--force] | close <num_or_hash> [--app app] | ls [--app app]"
+const prUsage = "usage: dboss app pr deploy <num_or_hash> [--app app] [--force] | close <num_or_hash> [--app app] | ls [--app app]"
 
 // parsePR reads `pr <command> <num_or_hash> [opts]`. deploy and close default to the current
 // folder's app; ls without --app lists the copies of every app.
@@ -356,10 +356,10 @@ func (c CLI) parseLogs(opts *remoteOptions, here *workdir) (ctl.Request, error) 
 		return request, err
 	}
 	if len(operands) > 1 {
-		return request, errors.New("usage: dboss logs [app] [-f] [-n 200] [--process name] [--search q] [--level l] [--channel c]")
+		return request, errors.New("usage: dboss app logs [app] [-f] [-n 200] [--process name] [--search q] [--level l] [--channel c]")
 	}
 	if request.App, err = here.app(operands); err != nil {
-		return request, fmt.Errorf("usage: dboss logs <app> [-f] [-n 200] [--process name] (%w)", err)
+		return request, fmt.Errorf("usage: dboss app logs <app> [-f] [-n 200] [--process name] (%w)", err)
 	}
 	request.Lines, request.Process = *lines, *processName
 	if *follow && opts.json {
@@ -384,7 +384,7 @@ func parseJobs(args []string, here *workdir, command, list string, subs map[stri
 		if method, ok := subs[args[0]]; ok {
 			sub, rest := args[0], args[1:]
 			if len(rest) == 0 {
-				return request, fmt.Errorf("usage: dboss %s %s [app] <name>", command, sub)
+				return request, fmt.Errorf("usage: dboss app %s %s [app] <name>", command, sub)
 			}
 			request.Method = method
 			if command == "cron" {
@@ -394,14 +394,14 @@ func parseJobs(args []string, here *workdir, command, list string, subs map[stri
 			}
 			var err error
 			if request.App, err = here.app(rest[:len(rest)-1]); err != nil {
-				return request, fmt.Errorf("usage: dboss %s %s <app> <name> (%w)", command, sub, err)
+				return request, fmt.Errorf("usage: dboss app %s %s <app> <name> (%w)", command, sub, err)
 			}
 			return request, nil
 		}
 	}
 	var err error
 	if request.App, err = here.app(args); err != nil {
-		return request, fmt.Errorf("usage: dboss %s <app> (%w)", command, err)
+		return request, fmt.Errorf("usage: dboss app %s <app> (%w)", command, err)
 	}
 	return request, nil
 }
@@ -491,7 +491,7 @@ func (c CLI) parsePubsub(args []string, here *workdir) (ctl.Request, error) {
 		request.Process = *process
 		if sub == "publish" {
 			if len(operands) == 0 {
-				return request, errors.New("usage: dboss pubsub publish [app] <channel> [--event name] [--data json|-] [--process name]")
+				return request, errors.New("usage: dboss app pubsub publish [app] <channel> [--event name] [--data json|-] [--process name]")
 			}
 			request.Channel, operands = operands[len(operands)-1], operands[:len(operands)-1]
 			request.Event = *event
@@ -500,13 +500,13 @@ func (c CLI) parsePubsub(args []string, here *workdir) (ctl.Request, error) {
 			}
 		}
 		if request.App, err = here.app(operands); err != nil {
-			return request, fmt.Errorf("usage: dboss pubsub %s [app] [--process name] (%w)", sub, err)
+			return request, fmt.Errorf("usage: dboss app pubsub %s [app] [--process name] (%w)", sub, err)
 		}
 	default:
 		if len(args) > 0 {
 			var err error
 			if request.App, err = here.app(args); err != nil {
-				return request, fmt.Errorf("usage: dboss pubsub [app] (%w)", err)
+				return request, fmt.Errorf("usage: dboss app pubsub [app] (%w)", err)
 			}
 		}
 	}

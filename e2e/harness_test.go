@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -300,7 +301,11 @@ func cli(t *testing.T, args ...string) string {
 
 func cliTry(args ...string) (string, error) {
 	// Options go right after the command: exec passes everything after the app through.
-	cmd := exec.Command(host.bin, append([]string{args[0], "-c", host.config}, args[1:]...)...)
+	path := 1
+	if args[0] == "app" {
+		path = 2
+	}
+	cmd := exec.Command(host.bin, slices.Insert(slices.Clone(args), path, "-c", host.config)...)
 	cmd.Dir = host.root
 	cmd.Env = environment()
 	output, err := cmd.CombinedOutput()

@@ -24,7 +24,7 @@ import (
 type Command struct {
 	Name string   `json:"name"`
 	Line string   `json:"line"`
-	Argv []string `json:"argv,omitempty"` // dboss exec only
+	Argv []string `json:"argv,omitempty"` // dboss app exec only
 	// Builtin marks a command dboss writes itself (the branch checkout, the deploy: true pull):
 	// it rewrites the checkout, so it runs outside the app's sandbox.
 	Builtin bool `json:"-"`

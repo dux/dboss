@@ -24,7 +24,7 @@ Bun.serve({
       {headers: {"content-type": "text/html; charset=utf-8"}},
     ),
     // Uses the dboss pubsub hub on /socketio: client.js subscribes to the lobby channel and sends
-    // over the WebSocket (client_events). Publish from a shell with the secret from `dboss pubsub`:
+    // over the WebSocket (client_events). Publish from a shell with the secret from `dboss app pubsub`:
     //   curl -X POST http://button.lvh.me/socketio/lobby -H "Authorization: Bearer <secret>" \
     //     -d '{"event":"message","data":{"from":"curl","text":"hi"}}'
     "/chat": (request) => new Response(

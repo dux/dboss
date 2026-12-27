@@ -731,7 +731,7 @@ func (c CLI) deployGit(args []string) error {
 		}
 		if info.Running || info.Restarting {
 			if time.Now().After(deadline) {
-				return fmt.Errorf("%s is still deploying after %s; see dboss hooks %s on the box", *app, deployWait, *app)
+				return fmt.Errorf("%s is still deploying after %s; see dboss app hooks %s on the box", *app, deployWait, *app)
 			}
 			continue
 		}

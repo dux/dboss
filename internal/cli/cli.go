@@ -32,16 +32,19 @@ func (c CLI) Run(args []string) int {
 	}
 	command := args[0]
 	if command == "help" {
-		if err := c.help(c.Out, args[1]); err != nil {
-			fmt.Fprintln(c.Err, "dboss:", err)
-			return 2
-		}
-		return 0
+		return c.printHelp(args[1:]...)
 	}
-	cmd := findCommand(command)
+	if isApp(command) {
+		return c.runApp(args[1:])
+	}
+	cmd := findCommand(commands, command)
 	if cmd == nil {
-		fmt.Fprintf(c.Err, "dboss: unknown command %q\n\n", command)
-		c.usage(c.Err)
+		err, misplaced := unknownCommand(false, command)
+		fmt.Fprintln(c.Err, "dboss:", err)
+		if !misplaced {
+			fmt.Fprintln(c.Err)
+			c.usage(c.Err)
+		}
 		return 2
 	}
 	command = cmd.name
@@ -86,6 +89,51 @@ func (c CLI) Run(args []string) int {
 	default:
 		err = c.remote(command, args[1:])
 	}
+	return c.exitCode(err)
+}
+
+// runApp runs `dboss app <command>`. Every app command goes to the running host.
+func (c CLI) runApp(args []string) int {
+	if len(args) == 0 || args[0] == "help" && len(args) == 1 || wantsHelp(args[:1]) {
+		c.appUsage(c.Out)
+		return 0
+	}
+	if args[0] == "help" {
+		return c.printHelp("app", args[1])
+	}
+	cmd := findCommand(appCommands, args[0])
+	if cmd == nil {
+		err, misplaced := unknownCommand(true, args[0])
+		fmt.Fprintln(c.Err, "dboss:", err)
+		if !misplaced {
+			fmt.Fprintln(c.Err)
+			c.appUsage(c.Err)
+		}
+		return 2
+	}
+	args = args[1:]
+	asked := args
+	if cmd.name == "exec" {
+		// Past its own options, exec's arguments belong to the command it runs, --help included.
+		parsed, _ := parseExecArgs(args)
+		asked = parsed.rest[:min(1, len(parsed.rest))]
+	}
+	if wantsHelp(asked) {
+		return c.printHelp("app", cmd.name)
+	}
+	return c.exitCode(c.remote(cmd.name, args))
+}
+
+func (c CLI) printHelp(path ...string) int {
+	if err := c.help(c.Out, path...); err != nil {
+		fmt.Fprintln(c.Err, "dboss:", err)
+		return 2
+	}
+	return 0
+}
+
+// exitCode reports err and turns it into the process's exit code.
+func (c CLI) exitCode(err error) int {
 	if err != nil {
 		var exitErr *exitError
 		if errors.As(err, &exitErr) {
@@ -97,7 +145,7 @@ func (c CLI) Run(args []string) int {
 	return 0
 }
 
-// exitError carries a child process's exit code out of `dboss exec` so it becomes dboss's own
+// exitError carries a child process's exit code out of `dboss app exec` so it becomes dboss's own
 // exit code, like a shell.
 type exitError struct{ code int }
 

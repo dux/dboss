@@ -66,7 +66,7 @@ func (w *workdir) load() (string, config.Config, error) {
 
 // socket resolves the control socket: --socket, DBOSS_SOCKET, the socket of the config in reach
 // if it exists on disk, then the well-known production path. The last step is what lets
-// `dboss restart` inside a deployed app folder reach the host session started elsewhere.
+// `dboss app restart` inside a deployed app folder reach the host session started elsewhere.
 func (w *workdir) socket(explicit string) (string, error) {
 	if explicit != "" {
 		return explicit, nil

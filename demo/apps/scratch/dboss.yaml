@@ -1,4 +1,4 @@
-# A throwaway app: destroy it from the console or with `dboss destroy scratch` to see the
+# A throwaway app: destroy it from the console or with `dboss app destroy scratch` to see the
 # destroy lifecycle step. Destroy removes this folder; `git checkout demo/apps/scratch` brings it back.
 procfile:
   web:

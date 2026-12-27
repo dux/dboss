@@ -8,7 +8,7 @@ import (
 )
 
 // Sandbox confines every command dboss runs for the app (procfile, cron, hooks, lifecycle steps,
-// dboss exec) on Linux 6.12+: it reads its own folder and the system, writes ./tmp, ./log and a
+// dboss app exec) on Linux 6.12+: it reads its own folder and the system, writes ./tmp, ./log and a
 // private /tmp, binds only its PORT and connects to no TCP port. Read, Write, Sockets, Bind and
 // Connect allow more; Deny hides paths even inside the app folder. Paths are relative to the
 // app folder. `sandbox: true` turns it on with nothing extra allowed, and writing the mapping

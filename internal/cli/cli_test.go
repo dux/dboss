@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"os/user"
@@ -270,21 +271,83 @@ func TestHelpOutput(t *testing.T) {
 	if code := (CLI{Out: &out, Err: &errOut}).Run(nil); code != 0 || !strings.Contains(out.String(), "maintenance") || !strings.Contains(out.String(), "Host session") {
 		t.Fatalf("bare dboss: exit %d %s", code, out.String())
 	}
-	out.Reset()
-	if code := (CLI{Out: &out, Err: &errOut}).Run([]string{"help", "logs"}); code != 0 || !strings.Contains(out.String(), "--process <name>") {
-		t.Fatalf("help logs: exit %d %s", code, out.String())
-	}
-	out.Reset()
-	if code := (CLI{Out: &out, Err: &errOut}).Run([]string{"logs", "--help"}); code != 0 || !strings.Contains(out.String(), "dboss logs [app]") {
-		t.Fatalf("logs --help: exit %d %s", code, out.String())
+	if !strings.Contains(out.String(), "Apps (dboss app <command>)") {
+		t.Fatalf("bare dboss does not group the app commands: %s", out.String())
 	}
 	if code := (CLI{Out: &out, Err: &errOut}).Run([]string{"nope"}); code != 2 || !strings.Contains(errOut.String(), `unknown command "nope"`) {
 		t.Fatalf("unknown command: exit %d %s", code, errOut.String())
 	}
-	for _, name := range []string{"start", "systemd", "config", "check", "kill", "run", "stop", "restart", "destroy", "status", "logs", "ls", "ports", "rescan", "maintenance", "password", "version", "update"} {
-		if findCommand(name) == nil {
+	for _, name := range []string{"start", "systemd", "config", "check", "kill", "ports", "rescan", "audit", "deploy", "cf", "password", "version", "update"} {
+		if findCommand(commands, name) == nil {
 			t.Errorf("%s has no help entry", name)
 		}
+	}
+	for _, name := range []string{"start", "stop", "restart", "destroy", "status", "logs", "ls", "maintenance", "exec"} {
+		if findCommand(appCommands, name) == nil {
+			t.Errorf("app %s has no help entry", name)
+		}
+	}
+}
+
+func TestAppHelpForms(t *testing.T) {
+	for want, forms := range map[string][][]string{
+		"dboss app <command> [options]":  {{"app"}, {"a"}, {"app", "help"}, {"app", "--help"}, {"help", "app"}, {"help", "a"}},
+		"dboss app logs [app]":           {{"help", "app", "logs"}, {"app", "help", "logs"}, {"app", "logs", "--help"}, {"a", "logs", "-h"}},
+		"dboss app start [app]":          {{"app", "start", "--help"}},
+		"dboss start [-c path]":          {{"start", "--help"}, {"help", "start"}},
+		"dboss app exec [options] [app]": {{"app", "exec", "--help"}, {"app", "exec", "--json", "--help"}},
+	} {
+		for _, args := range forms {
+			var out, errOut strings.Builder
+			if code := (CLI{Out: &out, Err: &errOut}).Run(args); code != 0 || !strings.Contains(out.String(), want) {
+				t.Errorf("%v: exit %d, want %q in:\n%s%s", args, code, want, out.String(), errOut.String())
+			}
+		}
+	}
+}
+
+// A name typed at the wrong level fails with one line that gives the full command.
+func TestMisplacedCommandNamesTheOther(t *testing.T) {
+	cases := map[string][]string{
+		`dboss: "run" is an app command: dboss app start`:     {"run", "shop"},
+		`dboss: "logs" is an app command: dboss app logs`:     {"help", "logs"},
+		`dboss: "doctor" is not an app command: dboss doctor`: {"app", "doctor"},
+		`dboss: "pg" is not an app command: dboss pg`:         {"app", "help", "pg"},
+	}
+	for _, cmd := range appCommands {
+		// start is valid at both levels.
+		if cmd.name != "start" {
+			cases[fmt.Sprintf("dboss: %q is an app command: dboss app %s", cmd.name, cmd.name)] = []string{cmd.name}
+		}
+	}
+	for want, args := range cases {
+		var out, errOut strings.Builder
+		if code := (CLI{Out: &out, Err: &errOut}).Run(args); code != 2 || errOut.String() != want+"\n" || out.Len() != 0 {
+			t.Errorf("%v: exit %d, stderr %q, stdout %q", args, code, errOut.String(), out.String())
+		}
+	}
+	var errOut strings.Builder
+	if code := (CLI{Out: io.Discard, Err: &errOut}).Run([]string{"app", "nope"}); code != 2 || !strings.Contains(errOut.String(), `unknown app command "nope"`) {
+		t.Errorf("app nope: exit %d %s", code, errOut.String())
+	}
+}
+
+func TestStartWithAnAppNamesAppStart(t *testing.T) {
+	var errOut strings.Builder
+	if code := (CLI{Out: io.Discard, Err: &errOut}).Run([]string{"start", "shop"}); code != 1 || !strings.Contains(errOut.String(), "dboss app start shop") {
+		t.Fatalf("start shop: exit %d %s", code, errOut.String())
+	}
+}
+
+// --help after the command exec runs belongs to that command, so it must reach the socket.
+func TestExecPassesHelpToTheCommand(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, config.FileName)
+	writeFile(t, path, "procfile:\n  job: sleep 1\n")
+	socket := filepath.Join(dir, "none.sock")
+	var out, errOut strings.Builder
+	if code := (CLI{Out: &out, Err: &errOut}).Run([]string{"app", "exec", "-c", path, "--socket", socket, "ls", "--help"}); code != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), socket) {
+		t.Fatalf("exec ls --help: exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
 	}
 }
 
@@ -296,7 +359,7 @@ func TestVersionCommand(t *testing.T) {
 }
 
 func TestStartAlias(t *testing.T) {
-	if cmd := findCommand("s"); cmd == nil || cmd.name != "start" {
+	if cmd := findCommand(commands, "s"); cmd == nil || cmd.name != "start" {
 		t.Fatalf("s does not resolve to start: %+v", cmd)
 	}
 	var out, errOut strings.Builder
@@ -340,6 +403,10 @@ func TestParseRemoteReadsFlagsAfterOperands(t *testing.T) {
 	opts, _ = commonArgs([]string{"run", "demo", "deploy"})
 	if request, err = c.parseRemote("hooks", opts, &workdir{}); err != nil || request.Method != ops.ActionHookRun || request.App != "demo" || request.Hook != "deploy" {
 		t.Fatalf("hooks run = %+v, %v", request, err)
+	}
+	opts, _ = commonArgs([]string{"demo"})
+	if request, err = c.parseRemote("start", opts, &workdir{}); err != nil || request.Method != ops.ActionStart || request.App != "demo" {
+		t.Fatalf("start = %+v, %v", request, err)
 	}
 	opts, _ = commonArgs([]string{"demo", "-n", "5", "-f"})
 	if request, err = c.parseRemote("logs", opts, &workdir{}); err != nil || request.App != "demo" || request.Lines != 5 || !opts.follow {

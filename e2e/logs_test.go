@@ -41,9 +41,9 @@ func TestProcessLogs(t *testing.T) {
 	// Once the startup line is sealed out of the live file into the store, the tail still has it.
 	waitAPI(t, "log-search", map[string]any{"app": "bun", "channel": "stdout", "query": "listening"}, "Bun service listening")
 	waitAPI(t, "logs", map[string]any{"app": "bun"}, "Bun service listening")
-	out := cli(t, "logs", "bun")
+	out := cli(t, "app", "logs", "bun")
 	if !strings.Contains(out, "Bun service listening") {
-		t.Fatalf("dboss logs bun:\n%s", out)
+		t.Fatalf("dboss app logs bun:\n%s", out)
 	}
 }
 
@@ -140,8 +140,8 @@ func TestEventsAreStoredAndQueried(t *testing.T) {
 	waitAPI(t, "events-latest", map[string]any{"app": "sinatra", "query": "page_view"}, "page:pricing")
 	waitAPI(t, "events-facets", map[string]any{"app": "sinatra", "key": "plan"}, `"value"`)
 	waitAPI(t, "events-views", map[string]any{"app": "sinatra"}, "paid", "checkout")
-	if !strings.Contains(cli(t, "events", "sinatra"), "page_view") {
-		t.Fatal("dboss events sinatra lists no page_view")
+	if !strings.Contains(cli(t, "app", "events", "sinatra"), "page_view") {
+		t.Fatal("dboss app events sinatra lists no page_view")
 	}
 	if _, err := exec.LookPath("duckdb"); err != nil {
 		t.Log("duckdb not on PATH: skipping the funnel and SQL checks")

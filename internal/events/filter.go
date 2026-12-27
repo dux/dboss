@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Filter is a parsed filter expression. The same text filters the console, `dboss events
+// Filter is a parsed filter expression. The same text filters the console, `dboss app events
 // --filter`, funnel steps and saved views:
 //
 //	checkout_completed plan:pro -#internal value>10 data.items>=3 user=u_42 since=7d "timeout"

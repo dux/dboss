@@ -73,7 +73,7 @@ func (d *Daemon) appAddress() (scheme, port string) {
 	return "http", bannerPort(d.listen[0], "http")
 }
 
-// appLinkAddress is the address `dboss ls` and the console link an app with. It is the banner's
+// appLinkAddress is the address `dboss app ls` and the console link an app with. It is the banner's
 // appAddress but prefers a dev session's HTTPS listener, so a browser opens a trusted https URL
 // instead of the plain http one on :80. A host session is unchanged.
 func (d *Daemon) appLinkAddress() (scheme, port string) {

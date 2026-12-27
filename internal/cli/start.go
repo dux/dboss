@@ -39,7 +39,7 @@ func (c CLI) start(args []string) error {
 		return err
 	}
 	if set.NArg() != 0 {
-		return errors.New("usage: dboss start [-c path] [--login] [-w] [--https]")
+		return fmt.Errorf("usage: dboss start [-c path] [--login] [-w] [--https] (to start one app: dboss app start %s)", set.Arg(0))
 	}
 	cfg, err := loadHostConfig(*configPath)
 	if err != nil {
@@ -142,7 +142,7 @@ func (c CLI) restartLive(cfg config.Config, https bool) (bool, error) {
 	if restartErr != nil {
 		return true, fmt.Errorf("%s %s: %w", method, app, restartErr)
 	}
-	echo.Print(echo.Key("dboss", "dboss") + verb + " " + app + " in the running session; `dboss logs -f` follows its output")
+	echo.Print(echo.Key("dboss", "dboss") + verb + " " + app + " in the running session; `dboss app logs -f` follows its output")
 	return true, nil
 }
 

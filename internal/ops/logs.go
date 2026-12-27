@@ -12,7 +12,7 @@ import (
 var errNoLogStore = fault.Invalidf("log store is not enabled")
 
 // SearchLogs and SearchRequests are the read side of the log store, shared by the console and
-// any future `dboss logs --search`.
+// any future `dboss app logs --search`.
 func (s *Service) SearchLogs(app string, filter logstore.LogFilter) ([]logstore.LogEntry, error) {
 	if s.store == nil {
 		return nil, errNoLogStore

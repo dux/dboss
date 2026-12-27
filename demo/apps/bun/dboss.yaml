@@ -34,7 +34,7 @@ max_body: 1m
 
 # Analytics events from log/*.json.log. `make seed` fills the same Parquet store the app would, so
 # the console's Events tab has data: a saved view, a second one to filter by page, and a 4-step
-# onboarding funnel broken down by plan. Run it with `dboss events funnel bun onboarding` (needs
+# onboarding funnel broken down by plan. Run it with `dboss app events funnel bun onboarding` (needs
 # the duckdb CLI) or from the Events tab. Try filtering with `plan:pro` or `page:pricing`.
 events:
   retention: 30d

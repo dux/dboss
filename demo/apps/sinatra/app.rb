@@ -33,7 +33,7 @@ get "/" do
           <p class="muted">Served by dboss on port #{settings.port}.</p>
 
           <h2>dboss events</h2>
-          <p>Every request to <a href="/shop">/shop</a> writes page_view, checkout_started and checkout_completed events to <code>log/shop.json.log</code>. dboss stores them as Parquet: try <code>dboss events sinatra</code>, <code>dboss events sinatra --facets plan</code> or the console's Events tab.</p>
+          <p>Every request to <a href="/shop">/shop</a> writes page_view, checkout_started and checkout_completed events to <code>log/shop.json.log</code>. dboss stores them as Parquet: try <code>dboss app events sinatra</code>, <code>dboss app events sinatra --facets plan</code> or the console's Events tab.</p>
 
           <h2>dboss exceptions</h2>
           <p><a href="/raise">/raise</a> raises; the error handler appends one line to <code>log/app.exceptions.log</code>. dboss groups the lines by <code>uid</code> (class and raising line) in the console's Exceptions tab, whatever <code>?n=</code> is.</p>
@@ -53,7 +53,7 @@ get "/" do
               <p>A host no app owns. dboss answers with the host's 404 page, here the built-in one.</p>
             </li>
             <li>
-              <strong><code>dboss maintenance sinatra on</code></strong>
+              <strong><code>dboss app maintenance sinatra on</code></strong>
               <p>Every request gets the maintenance page from the same template while the app keeps running; <code>off</code> brings it back.</p>
             </li>
             <li>
@@ -69,7 +69,7 @@ end
 
 # Analytics events: one JSON object per line in log/<namespace>.json.log. dboss moves event,
 # user_id, anon_id, tenant_id, request_id and value out of data into columns and stores the rows
-# as Parquet; see them with `dboss events sinatra` or in the console's Events tab.
+# as Parquet; see them with `dboss app events sinatra` or in the console's Events tab.
 EVENTS_LOG = File.join(__dir__, "log", "shop.json.log")
 FileUtils.mkdir_p(File.dirname(EVENTS_LOG))
 

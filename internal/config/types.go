@@ -21,7 +21,7 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// ParseDuration reads a Go duration, plus the day unit `dboss cron` already accepts (7d) and
+// ParseDuration reads a Go duration, plus the day unit `dboss app cron` already accepts (7d) and
 // `false` for a key whose 0 means off, so a switch reads like one.
 func ParseDuration(value string) (time.Duration, error) {
 	value = strings.TrimSpace(value)

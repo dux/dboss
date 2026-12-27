@@ -71,7 +71,7 @@ apps: ./apps
 # Everything dboss writes, created on first run and writable by the service user:
 #   state/       process state, the console signing key, config history, ACME certificates
 #   log/         process logs and the per-app log store (<app>/dboss.sqlite)
-#   dboss.sock   the control socket the CLI talks to. `dboss restart` inside an app folder
+#   dboss.sock   the control socket the CLI talks to. `dboss app restart` inside an app folder
 #                finds it through the config there, else at /run/dboss/dboss.sock.
 dir: ./.dboss
 
@@ -116,7 +116,7 @@ pages: ./public/error_pages
 
 tokens:
   # Outbound: the personal access token a `deploy: true` pull hook, a PR copy and
-  # `dboss add` use for a private repository. The git process gets it through the environment only
+  # `dboss app add` use for a private repository. The git process gets it through the environment only
   # (a credential helper dboss injects reads it), never argv and never the repo's config, and the
   # helper answers for https://github.com only, so a remote on another host never sees it. Empty
   # leaves the pull anonymous. Needs git 2.31+ for the env-injected helper.
@@ -130,7 +130,7 @@ tokens:
   # X-Gitlab-Token, or signs the raw body with it as GitHub's X-Hub-Signature-256 (paste it into
   # the webhook's Secret field); /metrics takes it as a bearer token. Empty derives it from
   # tokens.dboss (HMAC-SHA256), which cannot be turned back into the admin token; `dboss token`
-  # prints the value in use, and `dboss hooks` ping URLs carry it. A derived token is only as
+  # prints the value in use, and `dboss app hooks` ping URLs carry it. A derived token is only as
   # strong as tokens.dboss (a holder can test guesses offline), so keep that one random; set
   # webhook explicitly to rotate it on its own. With neither token set every
   # hook ping is refused and /metrics is hidden. A wrong token from one client IP makes its next
@@ -255,7 +255,7 @@ defaults:
   stop_timeout: 20s
   stop_signal: TERM         # TERM | INT | QUIT | USR1 | USR2
 
-  # Restart policy when a process exits on its own (not via dboss stop).
+  # Restart policy when a process exits on its own (not via dboss app stop).
   #   on-failure   restart only when exit code != 0 or killed by signal
   #   always       restart on any exit
   #   never        leave it stopped, mark app crashed if it was a web process
@@ -299,7 +299,7 @@ defaults:
   cpu_max: 0                # 0 = unlimited. percent of one core, e.g. 150
 
   # Sandbox (Linux 6.12+). Every command dboss runs for the app - procfile processes, cron jobs,
-  # hooks, lifecycle steps and `dboss exec` - starts through the dboss binary in a new user and
+  # hooks, lifecycle steps and `dboss app exec` - starts through the dboss binary in a new user and
   # mount namespace, under Landlock and a socket filter, and everything it starts inherits that.
   # With nothing else allowed it may:
   #   read     its own folder, the system (/usr, /etc, /proc, /sys, ...) and the toolchains on its
@@ -556,7 +556,7 @@ deploy:
 #
 # Every app host also answers /.well-known/dboss/health itself, so a Cloudflare health check or
 # uptime monitor can probe the app domain. GET/HEAD answer 200 {"app","state"} while a visitor
-# would be served: the app runs, or it is stopped (idle_stop, dboss stop) and the next request
+# would be served: the app runs, or it is stopped (idle_stop, dboss app stop) and the next request
 # wakes it. Draining, maintenance, starting, crashed and a stopped `autostart: button` app answer
 # 503. It runs before basic auth, never wakes the app, and is built in: it lives under
 # /.well-known/ so it never shadows the app's own health route.
@@ -572,7 +572,7 @@ deploy:
 #   pubsub:                         -> full settings
 #     path: /socketio
 #     # Bearer token a publisher presents. Empty generates a 64-character secret per web process
-#     # under dir/state on first use; `dboss pubsub` prints it and `dboss pubsub rotate` replaces it.
+#     # under dir/state on first use; `dboss app pubsub` prints it and `dboss app pubsub rotate` replaces it.
 #     secret: $PUBSUB_SECRET
 #     # Messages kept per channel and replayed to a late subscriber, oldest first.
 #     replay: 10
@@ -587,7 +587,7 @@ deploy:
 # The hub is independent of the app process: a subscriber can connect while the app is stopped,
 # and realtime traffic never wakes it. Subscribe GET <path>/<channel> (WebSocket or SSE);
 # publish POST with the secret. Channels are one path segment; client.js, _test and _selftest are
-# reserved. `dboss pubsub help` prints a copy-paste guide.
+# reserved. `dboss app pubsub help` prints a copy-paste guide.
 #
 # A web process may set `basic_auth` and `password`, which replace the app-level values for that
 # process only, so an app's admin process can ask for a password while its public one stays open.
@@ -607,7 +607,7 @@ deploy:
 # PROC_INSTANCE (1..count). Copies are named <name>.1 .. <name>.<count> in logs, the console and
 # metrics; a single copy keeps the bare name. The proxy sends each request to the ready copy of a
 # web process with the fewest requests in flight, and one copy that crashes leaves the app up on
-# the others. A web process gets one spare port on top of its copies: `dboss restart` (and every
+# the others. A web process gets one spare port on top of its copies: `dboss app restart` (and every
 # deploy restart) starts a new copy there, waits for its health check, moves traffic onto it and
 # drains the old one, one copy at a time, so a running app is never down during a restart. A new
 # copy that never gets healthy is killed and the old one keeps serving. Background processes are
@@ -633,7 +633,7 @@ procfile:
   cron: bundle exec lux jobs:cron
 
 # Start policy. true starts the app with the host and brings it back on resume. false leaves
-# it stopped until `dboss run`, the console, or any proxied request starts it; a host restart
+# it stopped until `dboss app start`, the console, or any proxied request starts it; a host restart
 # does not bring it back. button is like false, but a request answers a page with a start button
 # and only its POST starts the app, so a crawler or favicon GET never does.
 autostart: true
@@ -651,7 +651,7 @@ autostart: true
 pages: ./public/error_pages
 
 # Permit operators to permanently stop and remove this app through the console or
-# `dboss destroy`. False hides the console action and rejects every destroy request.
+# `dboss app destroy`. False hides the console action and rejects every destroy request.
 # In a host's apps directory, the app folder is removed recursively. Single-app mode can never
 # destroy itself.
 deletable: false
@@ -727,7 +727,7 @@ cron:
 # the app dboss_pr_<app>_<12 or c1a2b3c4d> built from that PR head or commit, with its own
 # dboss.yaml read with _prod and then _pr applied; $PR_REF (the PR number, or c plus the first 8
 # hex digits of the commit) is expanded in every string value. A new commit deletes the copy
-# (destroy runs) and creates it again. See README "PR copies" and `dboss pr`.
+# (destroy runs) and creates it again. See README "PR copies" and `dboss app pr`.
 #   hooks: {pr: true}
 #   procfile:
 #     web: {command: ./start.sh, subdomain: shop, subdomain_pr: pr-$PR_REF}
@@ -739,7 +739,7 @@ cron:
 # run state. The ping URL is https://<management.host>/hooks/<app>/<hook>. Every ping presents
 # tokens.dboss from the host file: ?token=<token> in the URL, Authorization: Bearer <token>,
 # X-Gitlab-Token: <token>, or a GitHub X-Hub-Signature-256 HMAC over the raw body. Without the
-# token every ping answers 401; `dboss hooks` prints the full URL.
+# token every ping answers 401; `dboss app hooks` prints the full URL.
 # A Git checkout with a remote gets `deploy: true` automatically when no deploy hook is
 # configured. An explicit deploy hook replaces it, including one with disabled: true.
 hooks:
@@ -771,7 +771,7 @@ hooks:
 #   start    before every start and restart, including a wake by the proxy; the processes are
 #            spawned only after it exits 0. A process restarted after a crash does not rerun it.
 #            A failed create or start leaves the app crashed and sends the crash event.
-#   destroy  after `dboss destroy` has stopped the app and detached it, before its folder is
+#   destroy  after `dboss app destroy` has stopped the app and detached it, before its folder is
 #            removed. It is cleanup: a failure is logged and audited, and the destroy completes.
 lifecycle: {}
 #   create: bin/setup-db
@@ -783,7 +783,7 @@ lifecycle: {}
 # owned by that role, then connects as the role and disconnects again. A missing PostgreSQL, a
 # name another app already holds, or a refused login crashes the start with the reason. The
 # password is generated once and kept in dir/state/pg-roles.json. Every command of the app -
-# processes, cron, hooks, lifecycle steps and `dboss exec` - gets DATABASE_URL, PGHOST, PGPORT,
+# processes, cron, hooks, lifecycle steps and `dboss app exec` - gets DATABASE_URL, PGHOST, PGPORT,
 # PGDATABASE, PGUSER and PGPASSWORD, over the host's own values and .env. A server reached
 # through a Unix socket is handed to the app as 127.0.0.1, so the password login works with the
 # stock pg_hba.conf, and a sandboxed app may connect to its port. dboss marks the role and the
@@ -946,7 +946,7 @@ running.json:
   - myapp-staging
 
 # dir/state/maintenance.json
-# Apps currently in maintenance mode. Updated by `dboss maintenance`; survives a restart.
+# Apps currently in maintenance mode. Updated by `dboss app maintenance`; survives a restart.
 #
 # dir/state/<app>/<proctype>.pid
 # One line: the pid of the running child. Removed when the process exits.
@@ -973,7 +973,7 @@ running.json:
 #   dboss systemd [-c path] [--user u] [--bin p] [--install]
 #   dboss kill [-c path]                       stop every app and clear ports
 #   dboss pages [app] | dump [app] [name...]   list the dboss pages or write them out to edit
-#   dboss maintenance [app] on|off             answer with the maintenance page, app keeps running
+#   dboss app maintenance [app] on|off         answer with the maintenance page, app keeps running
 #   dboss password                             print a bcrypt hash for basic_auth
 #   DBOSS_SOCKET is injected into app processes, so a process can always find its host; a
 #   sandboxed process gets none, since the sandbox hides the socket.

@@ -43,7 +43,7 @@ const PublicHealthPath = "/.well-known/dboss/health"
 
 // Web drives the proxy in front of the app. BasicAuth and Password (the one shared password
 // asked on a dboss page) never leave the process as JSON so the hashes stay out of the console
-// and `dboss status --json`.
+// and `dboss app status --json`.
 type Web struct {
 	Static           StaticPath        `yaml:"static" json:"static"`
 	StaticImmutable  List              `yaml:"static_immutable" json:"static_immutable"`

@@ -1,6 +1,6 @@
 package pubsub
 
-// Help is the integration guide printed by `dboss pubsub help` and shown in the console. It is
+// Help is the integration guide printed by `dboss app pubsub help` and shown in the console. It is
 // the same text for both so the browser and the terminal never drift.
 const Help = `PubSub channels
 
@@ -65,4 +65,4 @@ Notes:
   * Channels are one path segment; client.js, _test and _selftest are reserved.
   * A slow subscriber is dropped rather than blocking the publisher. The limit is max_clients.
   * The publish secret comes from the config or is generated under dir/state. Read it with
-    ` + "`dboss pubsub`" + `, replace it with ` + "`dboss pubsub rotate`" + `.`
+    ` + "`dboss app pubsub`" + `, replace it with ` + "`dboss app pubsub rotate`" + `.`

@@ -30,15 +30,15 @@ func (c CLI) exec(args []string) error {
 		app = filepath.Base(cfg.Dir)
 	} else {
 		if len(parsed.rest) < 2 {
-			return errors.New("usage: dboss exec [app] <command> [args...]")
+			return errors.New("usage: dboss app exec [app] <command> [args...]")
 		}
 		if _, lookupErr := apps.Lookup(cfg, parsed.rest[0]); lookupErr != nil {
-			return fmt.Errorf("usage: dboss exec <app> <command> (%w)", lookupErr)
+			return fmt.Errorf("usage: dboss app exec <app> <command> (%w)", lookupErr)
 		}
 		app, command = parsed.rest[0], parsed.rest[1:]
 	}
 	if len(command) == 0 {
-		return errors.New("usage: dboss exec [app] <command> [args...]")
+		return errors.New("usage: dboss app exec [app] <command> [args...]")
 	}
 	resolved, err := here.socket(parsed.socket)
 	if err != nil {

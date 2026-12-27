@@ -27,7 +27,7 @@ var keySpecs = map[string]KeySpec{
 	"authcog_realm":   {Block: "host", Name: "AuthCog realm", Description: "AuthCog host the console and every app sign-in use", Example: "dboss.authcog.com"},
 
 	// --- Tokens ---
-	"tokens.github":  {Block: "tokens", Name: "GitHub token", Description: "outbound: personal access token a pull hook, a PR copy and dboss add use for a private GitHub repo; consumed from the process environment only", Example: "$GITHUB_TOKEN", Secret: true},
+	"tokens.github":  {Block: "tokens", Name: "GitHub token", Description: "outbound: personal access token a pull hook, a PR copy and dboss app add use for a private GitHub repo; consumed from the process environment only", Example: "$GITHUB_TOKEN", Secret: true},
 	"tokens.dboss":   {Block: "tokens", Name: "Dboss token", Description: "inbound: every /api call presents it and it grants every action; /hooks pings and /metrics accept it too; unset refuses the API", Example: "$DBOSS_TOKEN", Secret: true},
 	"tokens.webhook": {Block: "tokens", Name: "Webhook token", Description: "inbound: the token /hooks ping URLs carry and /metrics takes; empty derives it from tokens.dboss (dboss token prints it)", Example: "$DBOSS_WEBHOOK_TOKEN", Secret: true},
 
@@ -62,7 +62,7 @@ var keySpecs = map[string]KeySpec{
 	"deploy.build": {Block: "app", Name: "Deploy build", Description: "command deploy sync runs in the app folder (sh -c) on your machine before anything ships; a failure stops the deploy", Example: "bin/build && bin/pack tmp/release"},
 	"deploy.dir":   {Block: "app", Name: "Deploy folder", Description: "folder inside the app folder whose every file deploy sync ships instead of the files git tracks; a top-level .env, .env.* or *.local.yaml in it is refused", Example: "tmp/release"},
 	"autostart":    {Block: "app", Name: "Start policy", Description: "start policy: true with the host, false on run/console/any request, button only on a POST to the wake page", Enum: []string{"true", "false", "button"}},
-	"deletable":    {Block: "app", Name: "Allow destroy", Description: "allow operators to permanently remove this app through the console or dboss destroy"},
+	"deletable":    {Block: "app", Name: "Allow destroy", Description: "allow operators to permanently remove this app through the console or dboss app destroy"},
 	"pages":        {Block: "app", Name: "Pages", Description: "folder of the dboss pages served for the app (<name>.html, else template.html, else the host's, else built in); in the host file the fallback for every app", Example: "./public/errors"},
 	"processes":    {Block: "app", Name: "Per-process overrides", Description: "per-process overrides of the process keys, by process name", Example: "{worker: {stop_timeout: 120s}}"},
 

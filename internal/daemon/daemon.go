@@ -328,7 +328,7 @@ func (d *Daemon) Serve(ctx context.Context) error {
 func (d *Daemon) Boot() { d.manager.Boot() }
 
 // RestartApp restarts a dev session's app through the audited restart action, the same one the
-// console and `dboss restart` use, and waits for the outcome.
+// console and `dboss app restart` use, and waits for the outcome.
 func (d *Daemon) RestartApp() error {
 	_, err := d.service.Do(ops.Request{Method: ops.ActionRestart, App: filepath.Base(d.cfg.Dir), Actor: "cli"})
 	return err

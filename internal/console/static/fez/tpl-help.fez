@@ -25,7 +25,7 @@
         { id: 'add', title: 'Add from git', summary: 'Installs a repository that carries its own dboss.yaml from its URL.' },
         { id: 'hooks', title: 'Deploy hooks', summary: 'Commands a signed HTTP ping triggers, plus one-off exec.' },
         { id: 'lifecycle', title: 'Lifecycle', summary: 'Commands run when an app is created, started and destroyed.' },
-        { id: 'previews', title: 'PR copies', summary: 'A short-lived copy of an app per pull request or commit, made and removed by a webhook or dboss pr.' },
+        { id: 'previews', title: 'PR copies', summary: 'A short-lived copy of an app per pull request or commit, made and removed by a webhook or dboss app pr.' },
         { id: 'pubsub', title: 'PubSub', summary: 'Realtime channels over WebSocket and SSE on the app hosts.' },
         { id: 'vibe', title: 'Vibe', summary: 'An AI panel docked on the app\x27s pages: chat, changed files, Restart, Commit, Push and MCP for any agent.' },
         { id: 'audit', title: 'Audit & history', summary: 'Who did what, and every saved config revision.' },
@@ -169,7 +169,7 @@
     sandboxDoctor: `
     $ dboss doctor
     ok   sandbox available (Landlock ABI 6) for shop
-    $ dboss exec shop cat ../other/.env
+    $ dboss app exec shop cat ../other/.env
     cat: ../other/.env: No such file or directory
     `,
     static: `
@@ -233,9 +233,9 @@
     max_db_size: 250m
     `,
     logsCli: `
-    dboss logs -f shop
-    dboss logs shop --process worker -n 500
-    dboss logs shop --search timeout --level error --channel stdout
+    dboss app logs -f shop
+    dboss app logs shop --process worker -n 500
+    dboss app logs shop --search timeout --level error --channel stdout
     `,
     exceptionsLine: `
     # one compact JSON object per line in log/app.exceptions.log
@@ -250,9 +250,9 @@
         overlap: false
     `,
     add: `
-    dboss add https://github.com/acme/shop
-    dboss add acme/shop --name store --host store.box.example.com
-    dboss add git@gitlab.com:acme/api.git --branch production
+    dboss app add https://github.com/acme/shop
+    dboss app add acme/shop --name store --host store.box.example.com
+    dboss app add git@gitlab.com:acme/api.git --branch production
     `,
     hooks: `
     hooks:
@@ -286,13 +286,13 @@
       start:                            # before every start; processes wait for it
         command: bundle exec rake db:migrate
         timeout: 10m
-      destroy: bin/drop-db              # after dboss destroy stops the app
+      destroy: bin/drop-db              # after dboss app destroy stops the app
     `,
     previewsPing: `
-    dboss pr deploy 12 --app shop         # a PR number or a commit hash; --force recreates
-    dboss pr close 12 --app shop
-    dboss pr ls                           # every copy, or --app shop
-    ssh server dboss pr deploy 12 --app shop
+    dboss app pr deploy 12 --app shop         # a PR number or a commit hash; --force recreates
+    dboss app pr close 12 --app shop
+    dboss app pr ls                           # every copy, or --app shop
+    ssh server dboss app pr deploy 12 --app shop
     curl -fsS -X POST "https://dboss.example/hooks/shop/pr?token=$DBOSS_TOKEN&action=synchronize&ref=12"
     `,
     pubsub: `
@@ -533,7 +533,7 @@
         <h3>Details</h3>
         <p>All process types run at once; every process that declares <code>host</code> or <code>subdomain</code> is a web process and gets proxied traffic on those hosts. An app may run several web processes, each with its own hosts, health check, canonical host and realtime hub. They start first, then the rest by name. A process with neither is background-only. Dboss injects <code>PORT</code> (fixed per app, process and copy), <code>APP_NAME</code>, <code>PROC_TYPE</code>, <code>PROC_INSTANCE</code> and <code>DBOSS_SOCKET</code> into every process.</p>
         <ul>
-          <li><code>autostart: false</code> keeps an app down until <code>dboss run</code>, the console, or a request starts it. <code>autostart: button</code> is the same, except a request answers a start button and only its POST starts the app, so crawler and favicon GETs never do.</li>
+          <li><code>autostart: false</code> keeps an app down until <code>dboss app start</code>, the console, or a request starts it. <code>autostart: button</code> is the same, except a request answers a start button and only its POST starts the app, so crawler and favicon GETs never do.</li>
           <li><code>health</code> on a web process is the readiness check: a path such as <code>/up</code> that must answer 2xx, or omit it for a plain TCP connect. A process that never passes it within <code>health_timeout</code> is restarted.</li>
           <li>While a web process starts it is polled every 500ms; once ready the check keeps running every <code>liveness_interval</code>, and <code>unhealthy_threshold</code> consecutive failures restart it (<code>0</code> disables the ongoing check). Workers are not polled.</li>
           <li>Restarts follow <code>restart</code> and <code>max_restarts</code>, backing off from 1s and doubling up to 60s; after that many consecutive failures the app is <code>crashed</code>. A minute of uptime clears the counter.</li>
@@ -547,7 +547,7 @@
         <p>Restarting a running app never takes it down: dboss starts a new copy of each web process next to the old one, moves traffic over once the new copy passes its health check, and only then drains and stops the old one. <code>count</code> on a procfile entry runs several copies of it, and the proxy balances requests across the ready ones.</p>
         <h3>What it helps with</h3>
         <ul>
-          <li>Deploying without a gap: <code>dboss restart</code>, the console and a <code>restart: true</code> deploy hook all roll a running app.</li>
+          <li>Deploying without a gap: <code>dboss app restart</code>, the console and a <code>restart: true</code> deploy hook all roll a running app.</li>
           <li>Surviving a bad release: a new copy that crashes or never gets healthy is killed, the old one keeps serving, and <code>health-timeout</code> reports it.</li>
           <li>Using more than one core with a single-threaded server, and keeping an app up when one copy dies.</li>
           <li>Running several queue workers from one procfile line.</li>
@@ -661,7 +661,7 @@
     {#if state.topic === 'sandbox'}
       <section>
         <h2>Sandbox</h2>
-        <p><code>sandbox: true</code> confines every command dboss runs for an app: its procfile processes, cron jobs, hooks, lifecycle steps and <code>dboss exec</code>. The app reads its own folder and the system, writes <code>./tmp</code>, <code>./log</code> and a private <code>/tmp</code>, listens on its <code>PORT</code> and connects to no TCP port. The keys of the block allow more, one path or port at a time.</p>
+        <p><code>sandbox: true</code> confines every command dboss runs for an app: its procfile processes, cron jobs, hooks, lifecycle steps and <code>dboss app exec</code>. The app reads its own folder and the system, writes <code>./tmp</code>, <code>./log</code> and a private <code>/tmp</code>, listens on its <code>PORT</code> and connects to no TCP port. The keys of the block allow more, one path or port at a time.</p>
         <h3>What it helps with</h3>
         <ul>
           <li>Running several apps on one box, each with its own secrets, where one compromised app cannot read another's <code>.env</code>, database socket or files.</li>
@@ -746,7 +746,7 @@
     {#if state.topic === 'logging'}
       <section>
         <h2>Logging</h2>
-        <p>Every app gets its own store at <code>dir/log/&#60;app&#62;/dboss.sqlite</code>, holding its requests, process output and app log files; analytics events live next to it as Parquet. The daemon log and the operator audit live in the reserved <code>_dboss</code> database. The <a href="#/help?topic=logs">Logs</a>, <a href="#/help?topic=traffic">Traffic</a>, <a href="#/help?topic=events">Events</a> and <a href="#/help?topic=exceptions">Exceptions</a> tabs, the full-screen viewer at <code>/logs</code> and <code>dboss logs</code> all read the same data.</p>
+        <p>Every app gets its own store at <code>dir/log/&#60;app&#62;/dboss.sqlite</code>, holding its requests, process output and app log files; analytics events live next to it as Parquet. The daemon log and the operator audit live in the reserved <code>_dboss</code> database. The <a href="#/help?topic=logs">Logs</a>, <a href="#/help?topic=traffic">Traffic</a>, <a href="#/help?topic=events">Events</a> and <a href="#/help?topic=exceptions">Exceptions</a> tabs, the full-screen viewer at <code>/logs</code> and <code>dboss app logs</code> all read the same data.</p>
         <h3>What it helps with</h3>
         <ul>
           <li>Finding one failing request or reading what a process printed, without an SSH session.</li>
@@ -793,7 +793,7 @@
     {#if state.topic === 'logs'}
       <section>
         <h2>Logs</h2>
-        <p>Each app has one SQLite store at <code>dir/log/&#60;app&#62;/dboss.sqlite</code> holding its requests, process output and app log files. The full-screen viewer at <code>/logs</code> and <code>dboss logs</code> read the same data.</p>
+        <p>Each app has one SQLite store at <code>dir/log/&#60;app&#62;/dboss.sqlite</code> holding its requests, process output and app log files. The full-screen viewer at <code>/logs</code> and <code>dboss app logs</code> read the same data.</p>
         <h3>What it helps with</h3>
         <ul>
           <li>Finding one failing request: full-text search over messages and raw lines, with level and request filters. A Cloudflare Ray ID can be pasted as is.</li>
@@ -897,7 +897,7 @@
     {#if state.topic === 'events'}
       <section>
         <h2>Events</h2>
-        <p>An app records analytics by appending one JSON object per line to <code>log/&#60;ns&#62;.json.log</code>. dboss reads those lines like any app log, stores them as Parquet per app, namespace and day, and answers counts, filters, funnels and SQL from the Events tab of its app page or <code>dboss events</code>. There is no SDK and no analytics service to run.</p>
+        <p>An app records analytics by appending one JSON object per line to <code>log/&#60;ns&#62;.json.log</code>. dboss reads those lines like any app log, stores them as Parquet per app, namespace and day, and answers counts, filters, funnels and SQL from the Events tab of its app page or <code>dboss app events</code>. There is no SDK and no analytics service to run.</p>
         <h3>What it helps with</h3>
         <ul>
           <li>Counting what users do (signups, checkouts, feature use) without sending data to a third party.</li>
@@ -939,7 +939,7 @@
         <db-preview-yaml :text="state.examples.cron" />
         <h3>Details</h3>
         <p><code>schedule</code> is <code>every &#60;n&#62;&#60;s|m|h|d&#62;</code> or a five-field cron expression. <code>command</code> is a runtime shell line and is never <code>$NAME</code>-expanded at load.</p>
-        <p><code>dboss cron shop</code> lists jobs and the next run; <code>dboss cron run shop cleanup</code> starts one now. The app card in the console has a Run button.</p>
+        <p><code>dboss app cron shop</code> lists jobs and the next run; <code>dboss app cron run shop cleanup</code> starts one now. The app card in the console has a Run button.</p>
       </section>
     {/if}
 
@@ -952,17 +952,17 @@
           <li>Deploying from a Git host webhook (GitHub, GitLab) without giving it shell access.</li>
           <li>Rolling the app after the command succeeds: <code>restart: true</code> restarts (or starts) it after a clean exit.</li>
           <li>Updating a Git checkout from the console after seeing how many commits it is behind.</li>
-          <li>Running migrations or a console one-liner in the app's exact environment with <code>dboss exec</code>.</li>
+          <li>Running migrations or a console one-liner in the app's exact environment with <code>dboss app exec</code>.</li>
         </ul>
         <h3>Config keys</h3>
         <div fez:keep="keys-hooks"><db-config-keys paths="hooks,branch,tokens.webhook,tokens.dboss,management.host" /></div>
         <h3>Example</h3>
         <db-preview-yaml :text="state.examples.hooks" />
         <h3>Details</h3>
-        <p>Every ping presents the webhook token: <code>tokens.webhook</code> from the host file, or one derived from <code>tokens.dboss</code> when it is empty, so a Git host never holds the admin token. <code>dboss token</code> prints it; <code>tokens.dboss</code> itself is accepted too. It travels as <code>?token=</code> in the URL, <code>Authorization: Bearer</code>, <code>X-Gitlab-Token</code> (GitLab's Secret token field), or a GitHub <code>X-Hub-Signature-256</code> HMAC over the raw body (GitHub's Secret field). Without it every ping answers <code>401</code>, and a wrong one makes the next check from that address wait 3s, up to 30s. <code>dboss hooks</code> prints the ready-made URL; to change the token, edit it and run <code>dboss rescan</code>.</p>
+        <p>Every ping presents the webhook token: <code>tokens.webhook</code> from the host file, or one derived from <code>tokens.dboss</code> when it is empty, so a Git host never holds the admin token. <code>dboss token</code> prints it; <code>tokens.dboss</code> itself is accepted too. It travels as <code>?token=</code> in the URL, <code>Authorization: Bearer</code>, <code>X-Gitlab-Token</code> (GitLab's Secret token field), or a GitHub <code>X-Hub-Signature-256</code> HMAC over the raw body (GitHub's Secret field). Without it every ping answers <code>401</code>, and a wrong one makes the next check from that address wait 3s, up to 30s. <code>dboss app hooks</code> prints the ready-made URL; to change the token, edit it and run <code>dboss rescan</code>.</p>
         <p>A Git checkout with a remote gets <code>deploy: true</code> (<code>git pull --ff-only</code>, then restart) automatically when the app file declares no <code>deploy</code> hook; a declared one replaces it, including one with <code>disabled: true</code>. The app card's <strong>Update</strong> button then opens a dialog that fetches the branch's upstream and shows how many commits the app is behind, the running and latest remote commits, and any local commits the remote lacks. <strong>Update!</strong> is enabled only once the remote was read, runs the <code>deploy</code> hook and shows its progress, result and last output; cancel changes nothing. The button stays disabled while a deploy or its restart runs and while the app is starting, stopping or rolling.</p>
         <p><code>branch: main</code> pins the app's own checkout to one branch. Every start (outside a dev session) first switches to it when the folder is on another branch: local changes and untracked files go to <code>git stash</code>, ignored files such as <code>.env</code> stay, and a failed stash or checkout fails the start with git's output in the <code>lifecycle-branch</code> log. The automatic <code>deploy</code> hook, <strong>Update</strong> and <code>dboss deploy sync</code> refuse a checkout on any other branch.</p>
-        <p><code>dboss exec shop bundle exec rails runner ...</code> runs a one-off command in the same environment and prints its combined output; options like <code>--timeout</code> come before the command. Both hooks and cron write to their own log channel.</p>
+        <p><code>dboss app exec shop bundle exec rails runner ...</code> runs a one-off command in the same environment and prints its combined output; options like <code>--timeout</code> come before the command. Both hooks and cron write to their own log channel.</p>
       </section>
     {/if}
 
@@ -987,7 +987,7 @@
           <li>An app with <code>db.pg</code> gets its database before <code>create</code>, so every step already sees <code>DATABASE_URL</code>; see the PostgreSQL topic.</li>
           <li><code>start</code> runs on every start and restart, including a wake by the proxy. The app is <code>starting</code> meanwhile and its processes spawn only after a clean exit. A process restarted after a crash does not rerun it.</li>
           <li>A failed or timed-out <code>create</code> or <code>start</code> leaves the app <code>crashed</code> with the step's output in the error log and sends the <code>crash</code> event. Stopping the app kills a step still running.</li>
-          <li><code>destroy</code> runs after <code>dboss destroy</code> has stopped and detached the app, before its folder is removed. It is cleanup: a failure is logged and sends <code>hook-failed</code>, and the destroy still completes.</li>
+          <li><code>destroy</code> runs after <code>dboss app destroy</code> has stopped and detached the app, before its folder is removed. It is cleanup: a failure is logged and sends <code>hook-failed</code>, and the destroy still completes.</li>
         </ul>
       </section>
     {/if}
@@ -995,7 +995,7 @@
     {#if state.topic === 'add'}
       <section>
         <h2>Add from git</h2>
-        <p>A repository with its own <code>dboss.yaml</code> (or <code>config/dboss.yaml</code>) is a complete app. <strong>Add app</strong> on the overview, or <code>dboss add</code>, clones it into the apps folder, checks its config, loads it and starts it.</p>
+        <p>A repository with its own <code>dboss.yaml</code> (or <code>config/dboss.yaml</code>) is a complete app. <strong>Add app</strong> on the overview, or <code>dboss app add</code>, clones it into the apps folder, checks its config, loads it and starts it.</p>
         <h3>What it helps with</h3>
         <ul>
           <li>Installing an app on a new box with one URL: no ssh session, no manual clone and rescan.</li>
@@ -1022,7 +1022,7 @@
     {#if state.topic === 'previews'}
       <section>
         <h2>PR copies</h2>
-        <p>A PR copy is a short-lived second instance of an app, built from one pull request or one commit. An app opts in with <code>hooks: &#123;pr: true&#125;</code>; a Git host webhook, <code>dboss pr</code> or the API then creates, updates and removes the copy, with no runner and no SSH deploy script.</p>
+        <p>A PR copy is a short-lived second instance of an app, built from one pull request or one commit. An app opts in with <code>hooks: &#123;pr: true&#125;</code>; a Git host webhook, <code>dboss app pr</code> or the API then creates, updates and removes the copy, with no runner and no SSH deploy script.</p>
         <h3>What it helps with</h3>
         <ul>
           <li>A live URL per pull request on the box that already runs the app: every open PR gets its own copy, hosts and database.</li>
@@ -1042,7 +1042,7 @@
           <li><code>_pr</code> is a third suffix next to <code>_dev</code> and <code>_prod</code>. A copy applies <code>_prod</code> and then <code>_pr</code> on top, so <code>_pr</code> beats <code>_prod</code>, which beats the base key; every normal load drops <code>_pr</code> keys. A <code>_pr</code> key replaces the base value outright, so a block override names the leaf (<code>pg_pr</code> under <code>db</code>).</li>
           <li><code>$PR_REF</code> is the only variable: the PR number (<code>12</code>) or <code>c</code> plus the first 8 hex digits of the commit. It is expanded in every string value of the copy's file, commands included.</li>
           <li>A ref of 1-6 digits is a PR number and 7-40 hex digits is a commit. A PR head is read from <code>refs/pull/&#60;n&#62;/head</code> (GitLab: <code>refs/merge-requests/&#60;n&#62;/head</code>), so a fork PR needs no fork URL. A short hash is resolved by a blobless fetch of every branch and PR ref; an unknown or ambiguous one is an error. The remote is the parent checkout's tracking remote, else <code>origin</code>, and <code>tokens.github</code> authenticates GitHub over https.</li>
-          <li>The copy is the app <code>dboss_pr_&#60;parent&#62;_&#60;label&#62;</code> (<code>dboss_pr_shop_12</code>). <code>dboss add</code> and the console refuse that prefix, and a copy sorts after every real app so it never takes its host. A host a live app already serves is refused.</li>
+          <li>The copy is the app <code>dboss_pr_&#60;parent&#62;_&#60;label&#62;</code> (<code>dboss_pr_shop_12</code>). <code>dboss app add</code> and the console refuse that prefix, and a copy sorts after every real app so it never takes its host. A host a live app already serves is refused.</li>
           <li>Deploy fetches that one commit into a fresh repository and runs the commit's own <code>dboss.yaml</code> rendered with <code>_prod</code> and <code>_pr</code> as a full <code>dboss.local.yaml</code>, with <code>hooks</code>, <code>server</code>, <code>deploy</code> and <code>branch</code> dropped and <code>deletable: true</code> set. The parent's <code>.env</code>, <code>.env.local</code> and <code>dboss.local.yaml</code> are not copied.</li>
           <li>A copy at another commit (or with <code>--force</code>) is deleted, running its <code>destroy</code> step, and created again; the same commit is only started. The URL is down in between, so keep data by not dropping the database in <code>destroy</code>: <code>db.pg</code> reuses the database it owns. A copy has no pull hook.</li>
           <li>Close stops the copy, runs <code>destroy</code> and removes the folder; a missing copy is no error. Destroying a deletable parent destroys its copies first.</li>
@@ -1076,7 +1076,7 @@
         <p><strong>Publish.</strong> A POST to the same URL publishes with the app's secret. A body shaped like <code>&#123;"event","data"&#125;</code> is sent as written; any other body becomes the data of a <code>message</code> event.</p>
         <db-preview-yaml :text="state.examples.pubsubPublish" lang="text" />
         <p>Each message is <code>&#123;"event","data","ts"&#125;</code>; the last <code>replay</code> messages are replayed to a subscriber that joins late, oldest first. A slow subscriber is dropped rather than blocking the publisher. <code>client_events: true</code> lets a WebSocket client publish to its own channel with the same envelope.</p>
-        <p>With no <code>secret</code> in the config, dboss generates one per web process under <code>dir/state</code>; the PubSub tab and <code>dboss pubsub</code> print it and <code>dboss pubsub rotate</code> replaces it. The self-test at <code>&#60;path&#62;/_test</code> (when <code>test: true</code>) opens a WebSocket and an SSE connection and reports PASS or FAIL.</p>
+        <p>With no <code>secret</code> in the config, dboss generates one per web process under <code>dir/state</code>; the PubSub tab and <code>dboss app pubsub</code> print it and <code>dboss app pubsub rotate</code> replaces it. The self-test at <code>&#60;path&#62;/_test</code> (when <code>test: true</code>) opens a WebSocket and an SSE connection and reports PASS or FAIL.</p>
       </section>
     {/if}
 
